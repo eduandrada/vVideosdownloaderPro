@@ -132,7 +132,16 @@ async function init() {
   const urlEl = document.getElementById("current-url");
   const openBtn = document.getElementById("btn-open-app");
 
-  if (activeTabUrl.startsWith("http://") || activeTabUrl.startsWith("https://")) {
+  const isAlreadyOnApp =
+    activeTabUrl.includes("vvideosdownloaderpro.onrender.com") ||
+    activeTabUrl.includes("vvideosdownloaderpro-1.onrender.com");
+
+  if (isAlreadyOnApp) {
+    platformEl.textContent = "App abierta";
+    urlEl.textContent = activeTabUrl;
+    openBtn.textContent = "Ya estás en vVideosdownloaderPro";
+    openBtn.disabled = true;
+  } else if (activeTabUrl.startsWith("http://") || activeTabUrl.startsWith("https://")) {
     const platform = detectPlatformFromUrl(activeTabUrl);
     platformEl.textContent = platform
       ? `${platform.label} detectado`

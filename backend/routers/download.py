@@ -580,11 +580,13 @@ async def remove_watermark_inpaint(req: WatermarkInpaintRequest, background_task
 
 @router.get("/health")
 async def health_check():
-    """Return system status, active cookies and ffmpeg availability."""
+    """Return system status, yt-dlp version, active cookies and ffmpeg availability."""
+    import yt_dlp
     session = inspect_cookies_file(COOKIES_FILE)
     return {
         "status": "online",
-        "version": "2.4.0",
+        "version": "2.5.0",
+        "yt_dlp_version": yt_dlp.version.__version__,
         "ffmpeg": get_ffmpeg_path(),
         "cookies_loaded": session["loaded"] and session["valid_format"],
         "authenticated_platforms": session["authenticated_platforms"],

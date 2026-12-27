@@ -156,8 +156,31 @@ class MediaExtractor:
         extra: Optional[Dict[str, Any]] = None,
         use_desktop_ua: bool = True,
         use_impersonate: bool = True,
+        youtube_clients: Optional[List[str]] = None,
+        include_cookies: bool = True,
     ) -> Dict[str, Any]:
         user_agent = DESKTOP_UA if use_desktop_ua else random.choice(USER_AGENTS)
+        has_cookies = (
+            include_cookies
+            and COOKIES_FILE.exists()
+            and COOKIES_FILE.stat().st_size > 0
+        )
+
+        extractor_args: Dict[str, Any] = {
+            "tiktok": {
+                "api_hostname": "api16-normal-c-useast1a.tiktokv.com",
+            },
+            "instagram": {
+                "api_hostname": "i.instagram.com",
+            },
+        }
+        # Only pin YouTube player_client when explicitly requested;
+        # forcing "android" with cookies.txt triggers "No player URL available".
+        if youtube_clients is not None:
+            extractor_args["youtube"] = {"player_client": youtube_clients}
+        elif not has_cookies:
+            extractor_args["youtube"] = {"player_client": ["web", "mweb", "android_vr"]}
+
         opts: Dict[str, Any] = {
             "quiet": True,
             "no_warnings": True,
@@ -174,23 +197,13 @@ class MediaExtractor:
             "concurrent_fragment_downloads": 4,
             "geo_bypass": True,
             "ffmpeg_location": get_ffmpeg_path(),
-            "extractor_args": {
-                "tiktok": {
-                    "api_hostname": "api16-normal-c-useast1a.tiktokv.com",
-                },
-                "instagram": {
-                    "api_hostname": "i.instagram.com",
-                },
-                "youtube": {
-                    "player_client": ["android", "mweb", "web"],
-                },
-            },
+            "extractor_args": extractor_args,
         }
 
         if use_impersonate and _IMPERSONATE_TARGET is not None:
             opts["impersonate"] = _IMPERSONATE_TARGET
 
-        if COOKIES_FILE.exists() and COOKIES_FILE.stat().st_size > 0:
+        if has_cookies:
             opts["cookiefile"] = str(COOKIES_FILE)
 
         proxy = self._get_random_proxy()
@@ -305,19 +318,36 @@ class MediaExtractor:
         resolved_url = await self.resolve_url(url)
         candidates = _build_candidate_urls(resolved_url, url)
 
+        def _build_attempts(cand_list: List[str], is_yt: bool) -> List[Tuple[str, bool, bool, Optional[List[str]], bool]]:
+            if is_yt:
+                return [
+                    # 1. Default yt-dlp auto client with cookies (fixes "No player URL available")
+                    (cand_list[0], True, True, None, True),
+                    # 2. Web / TV clients with cookies
+                    (cand_list[0], True, True, ["tv", "web_safari", "web"], True),
+                    # 3. Web embedded client with cookies
+                    (cand_list[0], True, False, ["web_embedded", "web"], True),
+                    # 4. Fallback without cookies (in case cookies are stale/rejected)
+                    (cand_list[0], True, True, ["android_vr", "ios", "mweb", "web"], False),
+                ]
+            return [
+                (cand, True, True, None, True) for cand in cand_list
+            ] + [
+                (cand_list[0], False, False, None, True)
+            ]
+
+        is_youtube = platform_info["id"] == "youtube"
+
         def _extract() -> Dict[str, Any]:
             last_err: Optional[Exception] = None
-            attempts = [
-                (cand, True, True) for cand in candidates
-            ] + [
-                (candidates[0], False, False)
-            ]
-            for cand_url, desktop_ua, use_imp in attempts:
+            for cand_url, desktop_ua, use_imp, yt_clients, use_cookies in _build_attempts(candidates, is_youtube):
                 try:
                     ydl_opts = self._get_base_ydl_opts(
                         {"skip_download": True},
                         use_desktop_ua=desktop_ua,
                         use_impersonate=use_imp,
+                        youtube_clients=yt_clients,
+                        include_cookies=use_cookies,
                     )
                     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                         result = ydl.extract_info(cand_url, download=False)
@@ -618,19 +648,32 @@ class MediaExtractor:
                 "best[ext=mp4]/best"
             )
 
+        is_youtube = detect_platform(url)["id"] == "youtube"
+
         def _run_dl() -> Tuple[Path, Dict[str, Any]]:
             last_err: Optional[Exception] = None
-            attempts = [
-                (cand, True, True) for cand in candidates
-            ] + [
-                (candidates[0], False, False)
-            ]
-            for cand_url, desktop_ua, use_imp in attempts:
+            if is_youtube:
+                attempts: List[Tuple[str, bool, bool, Optional[List[str]], bool]] = [
+                    (candidates[0], True, True, None, True),
+                    (candidates[0], True, True, ["tv", "web_safari", "web"], True),
+                    (candidates[0], True, False, ["web_embedded", "web"], True),
+                    (candidates[0], True, True, ["android_vr", "ios", "mweb", "web"], False),
+                ]
+            else:
+                attempts = [
+                    (cand, True, True, None, True) for cand in candidates
+                ] + [
+                    (candidates[0], False, False, None, True)
+                ]
+
+            for cand_url, desktop_ua, use_imp, yt_clients, use_cookies in attempts:
                 try:
                     full_opts = self._get_base_ydl_opts(
                         ydl_opts,
                         use_desktop_ua=desktop_ua,
                         use_impersonate=use_imp,
+                        youtube_clients=yt_clients,
+                        include_cookies=use_cookies,
                     )
                     with yt_dlp.YoutubeDL(full_opts) as ydl:
                         info = ydl.extract_info(cand_url, download=True)

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "vVideosdownloaderPro — Detector de Sesión",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Detecta en qué plataformas tienes sesión iniciada (YouTube, Instagram, Facebook, TikTok, X), abre el video en vVideosdownloaderPro y sincroniza cookies bajo tu confirmación.",
   "permissions": ["cookies", "tabs", "storage"],
   "host_permissions": [
