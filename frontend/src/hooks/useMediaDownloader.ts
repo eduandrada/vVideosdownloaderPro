@@ -51,6 +51,7 @@ export function useMediaDownloader() {
 
   const eventSourceRef = useRef<EventSource | null>(null);
   const lastClipboardUrlRef = useRef<string>("");
+  const autoLoadedQueryRef = useRef<boolean>(false);
 
   // Cleanup event source on unmount
   useEffect(() => {
@@ -87,6 +88,21 @@ export function useMediaDownloader() {
       setIsAnalyzing(false);
     }
   }, [url]);
+
+  // Auto-load URL passed via ?url= query parameter (used by the browser extension)
+  useEffect(() => {
+    if (autoLoadedQueryRef.current || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const initialUrl = params.get("url")?.trim();
+    if (initialUrl && (initialUrl.startsWith("http://") || initialUrl.startsWith("https://"))) {
+      autoLoadedQueryRef.current = true;
+      const timer = window.setTimeout(() => {
+        setUrl(initialUrl);
+        void analyzeUrl(initialUrl);
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+  }, [analyzeUrl]);
 
   // Smart Paste Handler
   const pasteFromClipboard = useCallback(async () => {

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>vVideosdownloaderPro</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="container">
+      <header class="header">
+        <div class="brand">
+          <span class="logo">⚡</span>
+          <div>
+            <h1>vVideosdownloaderPro</h1>
+            <p class="subtitle">Detector inteligente de sesión</p>
+          </div>
+        </div>
+        <span class="badge">v1.0</span>
+      </header>
+
+      <section class="card">
+        <div class="card-title">Pestaña actual</div>
+        <div id="current-platform" class="platform-pill">Analizando...</div>
+        <div id="current-url" class="url-preview"></div>
+        <button id="btn-open-app" class="btn btn-primary" disabled>
+          Abrir en vVideosdownloaderPro
+        </button>
+      </section>
+
+      <section class="card">
+        <div class="card-title">Sesiones detectadas en este navegador</div>
+        <div id="sessions-list" class="sessions-grid"></div>
+        <button id="btn-sync-cookies" class="btn btn-secondary">
+          Sincronizar cookies de mi sesión
+        </button>
+        <p class="hint">
+          Solo se envían al backend configurado cuando pulsas este botón.
+        </p>
+      </section>
+
+      <section class="card">
+        <div class="card-title">URL del Backend API</div>
+        <div class="input-row">
+          <input
+            id="api-url"
+            type="url"
+            placeholder="https://vvideosdownloaderpro-1.onrender.com"
+          />
+          <button id="btn-save-api" class="btn btn-small">Guardar</button>
+        </div>
+      </section>
+
+      <div id="status-msg" class="status-msg" hidden></div>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

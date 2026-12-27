@@ -48,10 +48,14 @@ export function HeroInput({
   };
 
   const handleNativePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    const text = e.clipboardData.getData("text");
+    const text = e.clipboardData.getData("text").trim();
     if (text && (text.startsWith("http://") || text.startsWith("https://"))) {
-      setUrl(text.trim());
-      onAnalyze(text.trim());
+      e.preventDefault();
+      // Guard against accidentally concatenated URLs
+      const firstUrlMatch = text.match(/https?:\/\/[^\s]+?(?=https?:\/\/|$)/);
+      const cleanUrl = firstUrlMatch ? firstUrlMatch[0] : text;
+      setUrl(cleanUrl);
+      onAnalyze(cleanUrl);
     }
   };
 
