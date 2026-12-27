@@ -93,7 +93,45 @@ function toNetscapeFormat(cookies) {
   return header.concat(lines).join("\n") + "\n";
 }
 
-async function renderSessionStatuses() {
+async function fetchBackendAuthedPlatforms(apiUrl) {
+  try {
+    const resp = await fetch(`${apiUrl}/api/cookies/status`, { method: "GET" });
+    if (!resp.ok) return new Set();
+    const data = await resp.json();
+    return new Set(data?.session?.authenticated_platforms || []);
+  } catch {
+    return new Set();
+  }
+}
+
+async function buildNetscapeCookiesBlob() {
+  const allDomains = [...new Set(PLATFORMS.flatMap((p) => p.domains))];
+  const cookies = await getCookiesForDomains(allDomains);
+  if (cookies.length === 0) return null;
+  const netscapeText = toNetscapeFormat(cookies);
+  return { blob: new Blob([netscapeText], { type: "text/plain" }), count: cookies.length };
+}
+
+async function syncCookiesToApi(apiUrl) {
+  const built = await buildNetscapeCookiesBlob();
+  if (!built) {
+    throw new Error("No se encontraron cookies en las plataformas soportadas.");
+  }
+  const formData = new FormData();
+  formData.append("file", built.blob, "cookies.txt");
+
+  const resp = await fetch(`${apiUrl}/api/cookies`, {
+    method: "POST",
+    body: formData,
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data.detail || `Error HTTP ${resp.status}`);
+  }
+  return data?.session?.authenticated_platforms || [];
+}
+
+async function renderSessionStatuses(apiAuthedSet) {
   const container = document.getElementById("sessions-list");
   container.innerHTML = "";
   const now = Date.now() / 1000;
@@ -109,13 +147,14 @@ async function renderSessionStatuses() {
     const isAuthed = p.requireAll
       ? p.authCookies.every((name) => activeNames.has(name))
       : p.authCookies.some((name) => activeNames.has(name));
+    const isSynced = apiAuthedSet.has(p.id);
 
     const row = document.createElement("div");
     row.className = "session-row";
     row.innerHTML = `
       <span>${p.label}</span>
       <span class="${isAuthed ? "session-ok" : "session-off"}">
-        ${isAuthed ? "● Sesión activa" : "○ Sin sesión"}
+        ${isAuthed ? (isSynced ? "● OK (API lista)" : "● Activa (falta sync)") : "○ Sin sesión"}
       </span>
     `;
     container.appendChild(row);
@@ -154,9 +193,19 @@ async function init() {
     openBtn.disabled = true;
   }
 
-  await renderSessionStatuses();
+  const apiAuthedSet = await fetchBackendAuthedPlatforms(getApiUrl());
+  await renderSessionStatuses(apiAuthedSet);
 
-  openBtn.addEventListener("click", () => {
+  openBtn.addEventListener("click", async () => {
+    const apiUrl = getApiUrl();
+    const platform = detectPlatformFromUrl(activeTabUrl);
+    if (platform && !apiAuthedSet.has(platform.id)) {
+      try {
+        await syncCookiesToApi(apiUrl);
+      } catch {
+        // Still open the web app even if sync fails
+      }
+    }
     const target = `${DEFAULT_WEB_URL}/?url=${encodeURIComponent(activeTabUrl)}`;
     chrome.tabs.create({ url: target });
   });
@@ -164,6 +213,8 @@ async function init() {
   document.getElementById("btn-save-api").addEventListener("click", async () => {
     const apiUrl = getApiUrl();
     await chrome.storage.sync.set({ apiUrl });
+    const updatedSet = await fetchBackendAuthedPlatforms(apiUrl);
+    await renderSessionStatuses(updatedSet);
     setStatus(`API guardada: ${apiUrl}`);
   });
 
@@ -174,28 +225,8 @@ async function init() {
     btn.textContent = "Sincronizando...";
 
     try {
-      const allDomains = [...new Set(PLATFORMS.flatMap((p) => p.domains))];
-      const cookies = await getCookiesForDomains(allDomains);
-      if (cookies.length === 0) {
-        setStatus("No se encontraron cookies en las plataformas soportadas.", true);
-        return;
-      }
-
-      const netscapeText = toNetscapeFormat(cookies);
-      const blob = new Blob([netscapeText], { type: "text/plain" });
-      const formData = new FormData();
-      formData.append("file", blob, "cookies.txt");
-
-      const resp = await fetch(`${apiUrl}/api/cookies`, {
-        method: "POST",
-        body: formData,
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) {
-        throw new Error(data.detail || `Error HTTP ${resp.status}`);
-      }
-
-      const authed = data?.session?.authenticated_platforms || [];
+      const authed = await syncCookiesToApi(apiUrl);
+      await renderSessionStatuses(new Set(authed));
       setStatus(
         authed.length > 0
           ? `Cookies sincronizadas. Sesiones activas en API: ${authed.join(", ")}.`
@@ -206,6 +237,27 @@ async function init() {
     } finally {
       btn.disabled = false;
       btn.textContent = "Sincronizar cookies de mi sesión";
+    }
+  });
+
+  document.getElementById("btn-download-cookies").addEventListener("click", async () => {
+    try {
+      const built = await buildNetscapeCookiesBlob();
+      if (!built) {
+        setStatus("No se encontraron cookies en las plataformas soportadas.", true);
+        return;
+      }
+      const objectUrl = URL.createObjectURL(built.blob);
+      const a = document.createElement("a");
+      a.href = objectUrl;
+      a.download = "cookies.txt";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      setStatus(`Archivo cookies.txt descargado (${built.count} cookies).`);
+    } catch (err) {
+      setStatus(`Error al exportar cookies.txt: ${err.message}`, true);
     }
   });
 }

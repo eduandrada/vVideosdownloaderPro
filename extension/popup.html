@@ -16,7 +16,7 @@
             <p class="subtitle">Detector inteligente de sesión</p>
           </div>
         </div>
-        <span class="badge">v1.0</span>
+        <span class="badge">v1.2</span>
       </header>
 
       <section class="card">
@@ -29,13 +29,16 @@
       </section>
 
       <section class="card">
-        <div class="card-title">Sesiones detectadas en este navegador</div>
+        <div class="card-title">Sesiones detectadas (Navegador / API)</div>
         <div id="sessions-list" class="sessions-grid"></div>
         <button id="btn-sync-cookies" class="btn btn-secondary">
           Sincronizar cookies de mi sesión
         </button>
+        <button id="btn-download-cookies" class="btn btn-ghost">
+          Descargar archivo cookies.txt
+        </button>
         <p class="hint">
-          Solo se envían al backend configurado cuando pulsas este botón.
+          Solo se envían al backend o se descargan cuando pulsas estos botones.
         </p>
       </section>
 
