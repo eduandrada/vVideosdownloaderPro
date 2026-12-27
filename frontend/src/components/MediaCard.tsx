@@ -13,7 +13,9 @@ import {
   Sparkles,
   Zap,
   Wand2,
-  Loader2
+  Loader2,
+  Play,
+  Volume2
 } from "lucide-react";
 import { MediaMetadata, VideoFormat, AudioFormat, DownloadOptions } from "@/types/media";
 import { WatermarkSelectorModal } from "@/components/WatermarkSelectorModal";
@@ -25,7 +27,7 @@ interface MediaCardProps {
   onStartDownload: (options: DownloadOptions) => void;
   onProcessWatermark?: (params: {
     mode: "delogo" | "ai_inpaint";
-    box: { x: number; y: number; width: number; height: number };
+    box: { x: number; y: number; width: number; height: number; pct_x?: number; pct_y?: number; pct_w?: number; pct_h?: number };
     startTime?: number;
     endTime?: number;
   }) => void;
@@ -38,8 +40,22 @@ export function MediaCard({
   onStartDownload,
   onProcessWatermark
 }: MediaCardProps) {
-  const [activeTab, setActiveTab] = useState<"video" | "audio" | "image">("video");
+  const initialTab: "video" | "audio" | "image" =
+    metadata.suggested_mode &&
+    (metadata.suggested_mode !== "image" || metadata.image_formats.length > 0) &&
+    (metadata.suggested_mode !== "video" || metadata.video_formats.length > 0)
+      ? metadata.suggested_mode
+      : metadata.video_formats.length > 0
+      ? "video"
+      : "audio";
+
+  const [activeTab, setActiveTab] = useState<"video" | "audio" | "image">(initialTab);
   const [isWatermarkModalOpen, setIsWatermarkModalOpen] = useState<boolean>(false);
+  const [showPreview, setShowPreview] = useState<boolean>(false);
+
+  const canPreviewVideo = Boolean(
+    metadata.preview?.direct_video_url || metadata.preview?.embed_url
+  );
   
   // Selected options
   const [selectedVideoFormat, setSelectedVideoFormat] = useState<VideoFormat | null>(
@@ -68,6 +84,9 @@ export function MediaCard({
       url: url,
       mode: mode,
       title: metadata.title,
+      uploader: metadata.uploader,
+      duration: metadata.duration,
+      thumbnail: metadata.thumbnail,
       trim_start: enableTrim ? trimStart : undefined,
       trim_end: enableTrim ? trimEnd : undefined
     };
@@ -98,9 +117,26 @@ export function MediaCard({
     <div className="w-full max-w-4xl mx-auto mt-8 glass-panel rounded-3xl overflow-hidden border border-white/10 shadow-2xl transition-all duration-300">
       {/* Top Preview Banner */}
       <div className="flex flex-col md:flex-row gap-4 sm:gap-6 p-4 sm:p-8 bg-gradient-to-b from-white/[0.04] to-transparent border-b border-white/5">
-        {/* Thumbnail Preview */}
+        {/* Thumbnail / Live Video Preview */}
         <div className="relative w-full md:w-80 h-44 sm:h-52 rounded-2xl overflow-hidden bg-black/60 border border-white/10 flex-shrink-0 group shadow-lg">
-          {metadata.thumbnail ? (
+          {showPreview && metadata.preview?.direct_video_url ? (
+            <video
+              src={metadata.preview.direct_video_url}
+              controls
+              autoPlay
+              playsInline
+              poster={metadata.thumbnail || undefined}
+              className="w-full h-full object-contain bg-black"
+            />
+          ) : showPreview && metadata.preview?.embed_url ? (
+            <iframe
+              src={metadata.preview.embed_url}
+              title={`Vista previa de ${metadata.title}`}
+              className="w-full h-full border-0"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+            />
+          ) : metadata.thumbnail ? (
             <img
               src={metadata.thumbnail}
               alt={metadata.title}
@@ -112,17 +148,33 @@ export function MediaCard({
             </div>
           )}
 
+          {/* Live Preview Play Button Overlay */}
+          {!showPreview && canPreviewVideo && (
+            <button
+              type="button"
+              onClick={() => setShowPreview(true)}
+              className="absolute inset-0 flex items-center justify-center bg-black/30 hover:bg-black/45 transition group/play cursor-pointer"
+              title="Reproducir vista previa del video"
+            >
+              <div className="w-12 h-12 rounded-full bg-cyan-500/90 hover:bg-cyan-400 text-black flex items-center justify-center shadow-lg shadow-cyan-500/40 group-hover/play:scale-110 transition-transform">
+                <Play className="w-5 h-5 fill-black ml-0.5" />
+              </div>
+            </button>
+          )}
+
           {/* Duration Badge */}
-          {metadata.duration > 0 && (
+          {!showPreview && metadata.duration > 0 && (
             <div className="absolute bottom-3 right-3 px-2.5 py-1 rounded-lg bg-black/80 backdrop-blur-md border border-white/10 text-xs font-semibold text-white tracking-wider">
               {metadata.duration_formatted}
             </div>
           )}
 
           {/* Platform Badge */}
-          <div className="absolute top-3 left-3 px-3 py-1 rounded-lg bg-black/80 backdrop-blur-md border border-white/10 text-xs font-bold" style={{ color: metadata.platform.hex_color }}>
-            {metadata.platform.name}
-          </div>
+          {!showPreview && (
+            <div className="absolute top-3 left-3 px-3 py-1 rounded-lg bg-black/80 backdrop-blur-md border border-white/10 text-xs font-bold" style={{ color: metadata.platform.hex_color }}>
+              {metadata.platform.name}
+            </div>
+          )}
         </div>
 
         {/* Info & Details */}
@@ -159,6 +211,10 @@ export function MediaCard({
             <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-[11px] sm:text-xs font-semibold text-cyan-300">
               <Disc className="w-3.5 h-3.5 text-cyan-400" />
               Audio HD 320kbps
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-[11px] sm:text-xs font-semibold text-emerald-300">
+              <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+              Video con Audio
             </span>
           </div>
         </div>
@@ -262,10 +318,10 @@ export function MediaCard({
             <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 {/* Format selection */}
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                   <span className="text-xs text-gray-400 font-medium">Contenedor:</span>
-                  <div className="flex items-center gap-1.5">
-                    {["mp4", "webm", "gif"].map((fmt) => (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {["mp4", "webm", "mov", "avi", "gif"].map((fmt) => (
                       <button
                         key={fmt}
                         type="button"
@@ -453,7 +509,7 @@ export function MediaCard({
             <div className="p-4 rounded-2xl bg-violet-500/[0.05] border border-violet-500/20 flex items-center gap-3">
               <Sparkles className="w-5 h-5 text-violet-400 flex-shrink-0" />
               <p className="text-xs text-violet-200 leading-relaxed">
-                OmniPull normaliza automáticamente el volumen de audio con FFmpeg e inyecta la portada HD, el nombre del artista ({metadata.uploader}) y el título en las etiquetas ID3 del archivo.
+                vVideosdownloaderPro inyecta la portada HD, el nombre del artista ({metadata.uploader}) y el título en las etiquetas ID3 del archivo descargado.
               </p>
             </div>
 

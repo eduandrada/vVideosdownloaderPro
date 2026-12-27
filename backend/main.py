@@ -1,36 +1,45 @@
 import asyncio
+import re as _re
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from config import ALLOWED_ORIGINS
 from routers.download import router as download_router
 from services.task_manager import task_manager
-from config import ALLOWED_ORIGINS
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: spawn periodic temp cleaner task
     async def periodic_cleanup():
         while True:
-            await asyncio.sleep(300) # every 5 minutes
+            await asyncio.sleep(300)  # every 5 minutes
             await task_manager.cleanup_expired_files()
 
     cleanup_task = asyncio.create_task(periodic_cleanup())
     yield
-    # Shutdown
     cleanup_task.cancel()
+
 
 app = FastAPI(
     title="vVideosdownloaderPro v2 API",
-    description="Motor multimedia de alto rendimiento para descarga, transcodificación FFmpeg y eliminación de marcas de agua. Desarrollado por Eduardo Andrada / Catamarca.",
-    version="2.0.0",
-    lifespan=lifespan
+    description=(
+        "Motor multimedia de alto rendimiento para descarga, transcodificación FFmpeg "
+        "y eliminación de marcas de agua. Desarrollado por Eduardo Andrada / Catamarca."
+    ),
+    version="2.1.0",
+    lifespan=lifespan,
 )
 
-# Enable CORS for Next.js frontend and direct browser access
+# CORS: avoid pairing wildcard "*" with allow_credentials=True.
+_allow_all = "*" in ALLOWED_ORIGINS
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"https?://.*",
-    allow_credentials=True,
+    allow_origins=["*"] if _allow_all else ALLOWED_ORIGINS,
+    allow_origin_regex=None if _allow_all else r"https://.*\.onrender\.com",
+    allow_credentials=not _allow_all,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -38,31 +47,37 @@ app.add_middleware(
 # Mount routes
 app.include_router(download_router)
 
-from fastapi import Request
-from fastapi.responses import JSONResponse
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     """Always answer with JSON so the frontend can show a readable message."""
-    import re as _re
-    msg = _re.sub(r'^(ERROR:\s*(\[[^\]]+\]\s*)?)+', '', str(exc)).strip() or exc.__class__.__name__
+    msg = _re.sub(r"^(ERROR:\s*(\[[^\]]+\]\s*)?)+", "", str(exc)).strip() or exc.__class__.__name__
+    origin = request.headers.get("origin")
+    headers = {}
+    if _allow_all:
+        headers["Access-Control-Allow-Origin"] = "*"
+    elif origin and (origin in ALLOWED_ORIGINS or origin.endswith(".onrender.com")):
+        headers["Access-Control-Allow-Origin"] = origin
+        headers["Access-Control-Allow-Credentials"] = "true"
+
     return JSONResponse(
         status_code=500,
         content={"detail": f"Error interno del motor: {msg[:400]}"},
-        headers={
-            "Access-Control-Allow-Origin": request.headers.get("origin", "*"),
-            "Access-Control-Allow-Credentials": "true",
-        },
+        headers=headers,
     )
+
 
 @app.get("/")
 def read_root():
     return {
         "service": "vVideosdownloaderPro v2 Media Engine",
+        "version": "2.1.0",
         "developer": "Eduardo Andrada / Catamarca",
         "status": "active",
-        "docs": "/docs"
+        "docs": "/docs",
+        "health": "/api/health",
     }
+
 
 if __name__ == "__main__":
     import uvicorn

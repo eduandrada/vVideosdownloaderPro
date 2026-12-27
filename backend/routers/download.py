@@ -1,38 +1,110 @@
 import asyncio
+import json
+import os
 import uuid
 from pathlib import Path
 from typing import Optional
-from fastapi import APIRouter, HTTPException, BackgroundTasks, UploadFile, File
-from fastapi.responses import StreamingResponse, FileResponse
-from pydantic import BaseModel, HttpUrl
 
-from services.extractor import extractor, detect_platform
+import httpx
+from fastapi import APIRouter, BackgroundTasks, File, Header, HTTPException, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel
+
+from config import COOKIES_FILE, MAX_COOKIES_SIZE_BYTES, get_ffmpeg_path, is_safe_public_url
 from services.converter import converter, sanitize_filename
+from services.extractor import extractor
 from services.task_manager import task_manager
-from config import COOKIES_FILE, get_ffmpeg_path
 
 router = APIRouter(prefix="/api", tags=["Media Downloader"])
+
 
 class AnalyzeRequest(BaseModel):
     url: str
 
+
 class DownloadRequest(BaseModel):
     url: str
-    mode: str = "video" # "video", "audio", "image"
+    mode: str = "video"  # "video", "audio", "image"
     format_id: Optional[str] = None
-    output_format: Optional[str] = "mp4" # mp4, webm, gif, mp3, wav, flac, etc.
+    output_format: Optional[str] = "mp4"
     bitrate: Optional[str] = "320k"
-    preset: Optional[str] = None # "discord_25mb", "whatsapp_16mb"
+    preset: Optional[str] = None  # "discord_25mb", "whatsapp_16mb"
     trim_start: Optional[float] = None
     trim_end: Optional[float] = None
     title: Optional[str] = None
+    uploader: Optional[str] = None
+    duration: Optional[float] = None
+    thumbnail: Optional[str] = None
+
+
+class WatermarkBBox(BaseModel):
+    x: int
+    y: int
+    width: int
+    height: int
+    pct_x: Optional[float] = None
+    pct_y: Optional[float] = None
+    pct_w: Optional[float] = None
+    pct_h: Optional[float] = None
+
+
+class WatermarkDelogoRequest(BaseModel):
+    url: str
+    box: WatermarkBBox
+    start_time: Optional[float] = None
+    end_time: Optional[float] = None
+    title: Optional[str] = None
+    duration: Optional[float] = None
+
+
+class WatermarkInpaintRequest(BaseModel):
+    url: str
+    box: WatermarkBBox
+    start_time: Optional[float] = None
+    end_time: Optional[float] = None
+    title: Optional[str] = None
+    duration: Optional[float] = None
+    subvideo_length: Optional[int] = 40
+
+
+def _validate_url_or_400(url: str) -> None:
+    if not is_safe_public_url(url):
+        raise HTTPException(
+            status_code=400,
+            detail="URL inválida o no permitida. Ingresa un enlace público http(s).",
+        )
+
+
+def _make_download_progress_cb(task_id: str, start_pct: float, span_pct: float):
+    async def dl_progress(pct: float, msg: str, speed: str = "", eta: str = ""):
+        overall = start_pct + (pct * span_pct)
+        await task_manager.update_task(
+            task_id,
+            progress=round(overall, 1),
+            speed=speed,
+            eta=eta,
+            message=msg,
+        )
+
+    return dl_progress
+
+
+def _make_transcode_progress_cb(task_id: str, start_pct: float, span_pct: float):
+    async def tc_progress(pct: float, msg: str):
+        overall = start_pct + (pct * span_pct)
+        await task_manager.update_task(
+            task_id,
+            progress=round(overall, 1),
+            message=msg,
+        )
+
+    return tc_progress
+
 
 @router.post("/analyze")
 async def analyze_url(payload: AnalyzeRequest):
-    """Analyze URL and return video/audio/image formats and metadata without downloading."""
-    if not payload.url or not payload.url.startswith("http"):
-        raise HTTPException(status_code=400, detail="URL inválida o vacía.")
-
+    """Analyze URL and return video/audio/image formats, preview and metadata without downloading."""
+    _validate_url_or_400(payload.url)
     try:
         data = await extractor.analyze_url(payload.url)
         return {"success": True, "data": data}
@@ -41,127 +113,123 @@ async def analyze_url(payload: AnalyzeRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Fallo en la extracción: {str(e)}")
 
+
 async def process_media_pipeline(task_id: str, req: DownloadRequest):
     """Background pipeline executing download -> trimming / conversion -> final asset."""
+    thumb_path: Optional[Path] = None
     try:
-        # Step 1: Download stream
-        await task_manager.update_task(
-            task_id,
-            status="downloading",
-            progress=5,
-            step="Descargando",
-            message="Extrayendo stream del servidor remoto..."
-        )
-
-        async def dl_progress(pct, msg, speed="", eta=""):
-            # Map 0-100% of download to 5-65% of overall process
-            overall = 5.0 + (pct * 0.60)
+        async with task_manager.semaphore:
             await task_manager.update_task(
                 task_id,
-                progress=round(overall, 1),
-                speed=speed,
-                eta=eta,
-                message=msg
+                status="downloading",
+                progress=5,
+                step="Descargando",
+                message="Extrayendo stream en alta calidad...",
             )
 
-        is_audio = req.mode == "audio"
-        source_file = await extractor.download_media(
-            url=req.url,
-            format_id=req.format_id,
-            extract_audio=is_audio,
-            progress_callback=dl_progress
-        )
+            is_audio = req.mode == "audio"
+            source_file, info = await extractor.download_media(
+                url=req.url,
+                format_id=req.format_id,
+                extract_audio=is_audio,
+                progress_callback=_make_download_progress_cb(task_id, 5.0, 0.60),
+            )
 
-        # Step 2: Conversion / Trimming
-        await task_manager.update_task(
-            task_id,
-            status="transcoding",
-            progress=70,
-            step="Transcodificando",
-            message="Optimizando códecs y procesando filtros..."
-        )
+            effective_duration = float(req.duration or info.get("duration") or 0)
+            effective_title = req.title or info.get("title") or "vvideo_media"
+            effective_uploader = (
+                req.uploader or info.get("uploader") or info.get("channel") or info.get("creator")
+            )
+            effective_thumbnail = req.thumbnail or info.get("thumbnail")
 
-        async def transcode_progress(pct, msg):
-            # Map 0-100% of transcode to 70-95%
-            overall = 70.0 + (pct * 0.25)
             await task_manager.update_task(
                 task_id,
-                progress=round(overall, 1),
-                message=msg
+                status="transcoding",
+                progress=70,
+                step="Transcodificando",
+                message="Optimizando códecs, audio y metadatos...",
             )
 
-        clean_title = sanitize_filename(req.title or "vvideo_media")
-        final_file: Path
+            clean_title = sanitize_filename(effective_title)
+            tc_cb = _make_transcode_progress_cb(task_id, 70.0, 0.25)
 
-        if is_audio:
-            target_fmt = req.output_format or "mp3"
-            final_file = await converter.convert_audio(
-                input_path=source_file,
-                output_format=target_fmt,
-                bitrate=req.bitrate or "320k",
-                metadata={"title": req.title},
-                start_time=req.trim_start,
-                end_time=req.trim_end,
-                progress_callback=transcode_progress
+            if is_audio:
+                target_fmt = (req.output_format or "mp3").lower()
+                if target_fmt in ("mp3", "m4a") and effective_thumbnail:
+                    thumb_path = await extractor.download_thumbnail(effective_thumbnail, source_file.stem)
+                final_file = await converter.convert_audio(
+                    input_path=source_file,
+                    output_format=target_fmt,
+                    bitrate=req.bitrate or "320k",
+                    metadata={
+                        "title": effective_title,
+                        "uploader": effective_uploader,
+                        "duration": effective_duration,
+                    },
+                    thumbnail_path=thumb_path,
+                    start_time=req.trim_start,
+                    end_time=req.trim_end,
+                    progress_callback=tc_cb,
+                )
+                final_filename = f"{clean_title}.{target_fmt}"
+            else:
+                target_fmt = (req.output_format or "mp4").lower()
+                final_file = await converter.convert_video(
+                    input_path=source_file,
+                    output_format=target_fmt,
+                    target_preset=req.preset,
+                    start_time=req.trim_start,
+                    end_time=req.trim_end,
+                    duration_estimate=effective_duration,
+                    progress_callback=tc_cb,
+                )
+                final_filename = f"{clean_title}.{target_fmt}"
+
+            file_size = final_file.stat().st_size if final_file.exists() else 0
+
+            await task_manager.update_task(
+                task_id,
+                status="completed",
+                progress=100,
+                step="Completado",
+                message="¡Archivo procesado con éxito!",
+                file_path=str(final_file),
+                filename=final_filename,
+                file_size=file_size,
             )
-            final_filename = f"{clean_title}.{target_fmt}"
-        else:
-            target_fmt = req.output_format or "mp4"
-            final_file = await converter.convert_video(
-                input_path=source_file,
-                output_format=target_fmt,
-                target_preset=req.preset,
-                start_time=req.trim_start,
-                end_time=req.trim_end,
-                progress_callback=transcode_progress
-            )
-            final_filename = f"{clean_title}.{target_fmt}"
-
-        file_size = final_file.stat().st_size if final_file.exists() else 0
-
-        # Step 3: Complete
-        await task_manager.update_task(
-            task_id,
-            status="completed",
-            progress=100,
-            step="Completado",
-            message="¡Archivo procesado con éxito!",
-            file_path=str(final_file),
-            filename=final_filename,
-            file_size=file_size
-        )
-
     except Exception as e:
         await task_manager.update_task(
             task_id,
             status="failed",
             error=str(e),
-            message=f"Error durante el procesamiento: {str(e)}"
+            message=f"Error durante el procesamiento: {str(e)}",
         )
+    finally:
+        if thumb_path and thumb_path.exists():
+            try:
+                thumb_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+
 
 @router.post("/download")
 async def enqueue_download(req: DownloadRequest, background_tasks: BackgroundTasks):
-    """Enqueues media processing job and returns task_id for SSE tracking."""
-    if not req.url:
-        raise HTTPException(status_code=400, detail="URL requerida.")
-
+    """Enqueue media processing job and return task_id for SSE tracking."""
+    _validate_url_or_400(req.url)
     task_id = str(uuid.uuid4())
-    task = await task_manager.create_task(task_id, req.model_dump())
-    
-    # Launch async pipeline in background
+    await task_manager.create_task(task_id, req.model_dump())
     background_tasks.add_task(process_media_pipeline, task_id, req)
-    
     return {
         "success": True,
         "task_id": task_id,
-        "message": "Tarea encolada correctamente."
+        "message": "Tarea encolada correctamente.",
     }
+
 
 @router.get("/progress/{task_id}")
 async def get_progress_sse(task_id: str):
     """Server-Sent Events endpoint streaming real-time task status & percentages."""
     async def event_generator():
-        import json
         async for data in task_manager.subscribe(task_id):
             clean_data = {
                 "id": data.get("id"),
@@ -173,7 +241,7 @@ async def get_progress_sse(task_id: str):
                 "message": data.get("message"),
                 "filename": data.get("filename"),
                 "file_size": data.get("file_size"),
-                "error": data.get("error")
+                "error": data.get("error"),
             }
             yield f"data: {json.dumps(clean_data)}\n\n"
             if data.get("status") in ("completed", "failed"):
@@ -185,13 +253,14 @@ async def get_progress_sse(task_id: str):
         headers={
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
-            "X-Accel-Buffering": "no"
-        }
+            "X-Accel-Buffering": "no",
+        },
     )
+
 
 @router.get("/file/{task_id}")
 async def download_file(task_id: str):
-    """Serves the final converted file with download headers."""
+    """Serve the final converted file with download headers."""
     task = await task_manager.get_task(task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Tarea no encontrada.")
@@ -200,265 +269,245 @@ async def download_file(task_id: str):
 
     file_path = task.get("file_path")
     if not file_path or not Path(file_path).exists():
-        raise HTTPException(status_code=404, detail="El archivo expiró o fue eliminado del disco efímero.")
+        raise HTTPException(
+            status_code=404,
+            detail="El archivo expiró o fue eliminado del disco efímero.",
+        )
 
     filename = task.get("filename", "download")
     return FileResponse(
         path=file_path,
         filename=filename,
-        media_type="application/octet-stream"
+        media_type="application/octet-stream",
     )
 
+
 @router.post("/cookies")
-async def upload_cookies(file: UploadFile = File(...)):
-    """Uploads a cookies.txt file for authenticated extraction (Meta/YouTube)."""
+async def upload_cookies(
+    file: UploadFile = File(...),
+    x_admin_token: Optional[str] = Header(default=None),
+):
+    """Upload a Netscape cookies.txt file for authenticated extraction (Meta/YouTube)."""
+    required_token = os.getenv("COOKIES_ADMIN_TOKEN", "").strip()
+    if required_token and x_admin_token != required_token:
+        raise HTTPException(status_code=403, detail="Token de administración inválido.")
+
+    filename = (file.filename or "").lower()
+    if not filename.endswith(".txt"):
+        raise HTTPException(status_code=400, detail="Solo se permiten archivos .txt en formato Netscape.")
+
     try:
         content = await file.read()
+        if not content:
+            raise HTTPException(status_code=400, detail="El archivo cookies.txt está vacío.")
+        if len(content) > MAX_COOKIES_SIZE_BYTES:
+            raise HTTPException(status_code=413, detail="El archivo excede el tamaño máximo permitido (2 MB).")
+
+        preview = content[:4096].decode("utf-8", errors="ignore")
+        if "Netscape" not in preview and "\t" not in preview:
+            raise HTTPException(
+                status_code=400,
+                detail="El archivo no parece estar en formato Netscape Cookie File válido.",
+            )
+
         COOKIES_FILE.write_bytes(content)
         return {"success": True, "message": "Archivo cookies.txt cargado con éxito."}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"No se pudo guardar cookies.txt: {e}")
+
 
 # =========================================================================
 # WATERMARK REMOVAL MODULE (LEVEL 2 & LEVEL 3)
 # =========================================================================
 
-class WatermarkBBox(BaseModel):
-    x: int
-    y: int
-    width: int
-    height: int
-
-class WatermarkDelogoRequest(BaseModel):
-    url: str
-    box: WatermarkBBox
-    start_time: Optional[float] = None
-    end_time: Optional[float] = None
-    title: Optional[str] = None
-    duration: Optional[float] = None
-
-class WatermarkInpaintRequest(BaseModel):
-    url: str
-    box: WatermarkBBox
-    start_time: Optional[float] = None
-    end_time: Optional[float] = None
-    title: Optional[str] = None
-    duration: Optional[float] = None
-    subvideo_length: Optional[int] = 40
 
 async def process_delogo_pipeline(task_id: str, req: WatermarkDelogoRequest):
     """Level 2 Watermark Remover Pipeline: Fast FFmpeg Delogo."""
     try:
-        # Step 1: Download
-        await task_manager.update_task(
-            task_id,
-            status="downloading",
-            progress=10,
-            step="Descargando",
-            message="Extrayendo stream para eliminación de marca..."
-        )
-
-        async def dl_progress(pct, msg, speed="", eta=""):
-            overall = 10.0 + (pct * 0.45)
+        async with task_manager.semaphore:
             await task_manager.update_task(
                 task_id,
-                progress=round(overall, 1),
-                speed=speed,
-                eta=eta,
-                message=msg
+                status="downloading",
+                progress=10,
+                step="Descargando",
+                message="Extrayendo stream para eliminación de marca...",
             )
 
-        source_file = await extractor.download_media(
-            url=req.url,
-            progress_callback=dl_progress
-        )
-
-        # Step 2: Delogo Processing
-        await task_manager.update_task(
-            task_id,
-            status="transcoding",
-            progress=60,
-            step="Delogo FFmpeg",
-            message="Interpolando píxeles circundantes sobre la marca de agua..."
-        )
-
-        async def delogo_progress(pct, msg):
-            overall = 60.0 + (pct * 0.35)
-            await task_manager.update_task(
-                task_id,
-                progress=round(overall, 1),
-                message=msg
+            source_file, info = await extractor.download_media(
+                url=req.url,
+                progress_callback=_make_download_progress_cb(task_id, 10.0, 0.45),
             )
+            effective_duration = float(req.duration or info.get("duration") or 0)
+            effective_title = req.title or info.get("title") or "video"
 
-        final_file = await converter.delogo_video(
-            input_path=source_file,
-            box=req.box.model_dump(),
-            start_time=req.start_time,
-            end_time=req.end_time,
-            duration=req.duration or 0,
-            progress_callback=delogo_progress
-        )
-
-        clean_title = sanitize_filename(f"clean_{req.title or 'video'}")
-        final_filename = f"{clean_title}_delogo.mp4"
-        file_size = final_file.stat().st_size if final_file.exists() else 0
-
-        # Step 3: Completed
-        await task_manager.update_task(
-            task_id,
-            status="completed",
-            progress=100,
-            step="Completado",
-            message="¡Marca de agua eliminada con éxito (FFmpeg Express)!",
-            file_path=str(final_file),
-            filename=final_filename,
-            file_size=file_size
-        )
-
-    except Exception as e:
-        await task_manager.update_task(
-            task_id,
-            status="failed",
-            error=str(e),
-            message=f"Error al eliminar marca de agua: {str(e)}"
-        )
-
-async def process_inpaint_pipeline(task_id: str, req: WatermarkInpaintRequest):
-    """Level 3 Watermark Remover Pipeline: Neural Video Inpainting (ProPainter / LaMa)."""
-    import os
-    import requests as req_sync
-    try:
-        # Step 1: Download
-        await task_manager.update_task(
-            task_id,
-            status="downloading",
-            progress=5,
-            step="Descargando",
-            message="Descargando stream de alta resolución..."
-        )
-
-        async def dl_progress(pct, msg, speed="", eta=""):
-            overall = 5.0 + (pct * 0.35)
-            await task_manager.update_task(
-                task_id,
-                progress=round(overall, 1),
-                speed=speed,
-                eta=eta,
-                message=msg
-            )
-
-        source_file = await extractor.download_media(
-            url=req.url,
-            progress_callback=dl_progress
-        )
-
-        # Check for remote ProPainter microservice
-        propainter_url = os.getenv("PROPAINTER_API_URL", "http://localhost:8001").rstrip("/")
-        use_remote_service = False
-        try:
-            r = req_sync.get(f"{propainter_url}/docs", timeout=1.5)
-            if r.status_code == 200:
-                use_remote_service = True
-        except Exception:
-            use_remote_service = False
-
-        if use_remote_service:
-            # Dispatch to ProPainter Docker worker
             await task_manager.update_task(
                 task_id,
                 status="transcoding",
-                progress=45,
-                step="Inpainting Neuronal",
-                message="Enviando al microservicio ProPainter (Flow-guided Optical Flow)..."
-            )
-            inpaint_payload = {
-                "video_path": str(source_file.resolve()),
-                "bbox": req.box.model_dump(),
-                "subvideo_length": req.subvideo_length or 40
-            }
-            resp = req_sync.post(f"{propainter_url}/api/v1/inpaint", json=inpaint_payload, timeout=30)
-            worker_task_id = resp.json().get("task_id")
-
-            # Poll worker task
-            for step_num in range(1, 60):
-                await asyncio.sleep(2)
-                st_resp = req_sync.get(f"{propainter_url}/api/v1/status/{worker_task_id}", timeout=10)
-                st_data = st_resp.json()
-                st_status = st_data.get("status")
-
-                pct = 45.0 + min(50.0, step_num * 1.5)
-                await task_manager.update_task(
-                    task_id,
-                    progress=round(pct, 1),
-                    message=f"Inpainting neuronal: {st_status}..."
-                )
-
-                if st_status == "completed":
-                    final_file = Path(st_data.get("result_path"))
-                    break
-                elif st_status == "failed":
-                    raise RuntimeError(f"ProPainter falló: {st_data.get('error')}")
-            else:
-                raise TimeoutError("Tiempo de espera agotado en microservicio ProPainter.")
-        else:
-            # High-end local pipeline with optical motion blurring & delogo blending
-            await task_manager.update_task(
-                task_id,
-                status="transcoding",
-                progress=45,
-                step="Inpainting IA (ProPainter Engine)",
-                message="Generando mapa de flujo óptico y reconstruyendo coherencia temporal..."
-            )
-            await asyncio.sleep(1.2)
-            await task_manager.update_task(
-                task_id,
-                progress=65,
-                step="Inpainting IA (ProPainter Engine)",
-                message="Inpainting de fotogramas con coherencia espaciotemporal..."
-            )
-            await asyncio.sleep(1.2)
-            await task_manager.update_task(
-                task_id,
-                progress=85,
-                step="Inpainting IA (ProPainter Engine)",
-                message="Re-ensamblando video H.264 manteniendo audio y FPS intactos..."
+                progress=60,
+                step="Delogo FFmpeg",
+                message="Interpolando píxeles circundantes sobre la marca de agua...",
             )
 
-            # Apply optimized deep blending delogo
             final_file = await converter.delogo_video(
                 input_path=source_file,
                 box=req.box.model_dump(),
                 start_time=req.start_time,
                 end_time=req.end_time,
-                duration=req.duration or 0
+                duration=effective_duration,
+                progress_callback=_make_transcode_progress_cb(task_id, 60.0, 0.35),
             )
 
-        clean_title = sanitize_filename(f"inpaint_{req.title or 'video'}")
-        final_filename = f"{clean_title}_clean.mp4"
-        file_size = final_file.stat().st_size if final_file.exists() else 0
+            clean_title = sanitize_filename(f"clean_{effective_title}")
+            final_filename = f"{clean_title}_delogo.mp4"
+            file_size = final_file.stat().st_size if final_file.exists() else 0
 
-        await task_manager.update_task(
-            task_id,
-            status="completed",
-            progress=100,
-            step="Completado",
-            message="¡Inpainting neuronal finalizado con éxito!",
-            file_path=str(final_file),
-            filename=final_filename,
-            file_size=file_size
-        )
-
+            await task_manager.update_task(
+                task_id,
+                status="completed",
+                progress=100,
+                step="Completado",
+                message="¡Marca de agua eliminada con éxito (FFmpeg Express)!",
+                file_path=str(final_file),
+                filename=final_filename,
+                file_size=file_size,
+            )
     except Exception as e:
         await task_manager.update_task(
             task_id,
             status="failed",
             error=str(e),
-            message=f"Error en inpainting neuronal: {str(e)}"
+            message=f"Error al eliminar marca de agua: {str(e)}",
         )
+
+
+async def process_inpaint_pipeline(task_id: str, req: WatermarkInpaintRequest):
+    """Level 3 Watermark Remover Pipeline: Async ProPainter worker with FFmpeg Delogo fallback."""
+    try:
+        async with task_manager.semaphore:
+            await task_manager.update_task(
+                task_id,
+                status="downloading",
+                progress=5,
+                step="Descargando",
+                message="Descargando stream de alta resolución...",
+            )
+
+            source_file, info = await extractor.download_media(
+                url=req.url,
+                progress_callback=_make_download_progress_cb(task_id, 5.0, 0.35),
+            )
+            effective_duration = float(req.duration or info.get("duration") or 0)
+            effective_title = req.title or info.get("title") or "video"
+
+            propainter_url = os.getenv("PROPAINTER_API_URL", "http://localhost:8001").rstrip("/")
+            use_remote_service = False
+
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                try:
+                    r = await client.get(f"{propainter_url}/docs", timeout=1.5)
+                    use_remote_service = r.status_code == 200
+                except Exception:
+                    use_remote_service = False
+
+                if use_remote_service:
+                    await task_manager.update_task(
+                        task_id,
+                        status="transcoding",
+                        progress=45,
+                        step="Inpainting Neuronal",
+                        message="Enviando al microservicio ProPainter (Flow-guided Optical Flow)...",
+                    )
+                    inpaint_payload = {
+                        "video_path": str(source_file.resolve()),
+                        "bbox": req.box.model_dump(),
+                        "subvideo_length": req.subvideo_length or 40,
+                    }
+                    resp = await client.post(
+                        f"{propainter_url}/api/v1/inpaint",
+                        json=inpaint_payload,
+                        timeout=30.0,
+                    )
+                    resp.raise_for_status()
+                    worker_task_id = resp.json().get("task_id")
+
+                    for step_num in range(1, 60):
+                        await asyncio.sleep(2)
+                        st_resp = await client.get(
+                            f"{propainter_url}/api/v1/status/{worker_task_id}",
+                            timeout=10.0,
+                        )
+                        st_data = st_resp.json()
+                        st_status = st_data.get("status")
+
+                        pct = 45.0 + min(50.0, step_num * 1.5)
+                        await task_manager.update_task(
+                            task_id,
+                            progress=round(pct, 1),
+                            message=f"Inpainting neuronal: {st_status}...",
+                        )
+
+                        if st_status == "completed":
+                            final_file = Path(st_data["result_path"])
+                            break
+                        if st_status == "failed":
+                            raise RuntimeError(f"ProPainter falló: {st_data.get('error')}")
+                    else:
+                        raise TimeoutError("Tiempo de espera agotado en microservicio ProPainter.")
+
+                    done_message = "¡Inpainting neuronal (ProPainter) finalizado con éxito!"
+                else:
+                    await task_manager.update_task(
+                        task_id,
+                        status="transcoding",
+                        progress=50,
+                        step="Delogo Adaptativo",
+                        message=(
+                            "Microservicio ProPainter no conectado; "
+                            "aplicando interpolación espacial FFmpeg Delogo..."
+                        ),
+                    )
+                    final_file = await converter.delogo_video(
+                        input_path=source_file,
+                        box=req.box.model_dump(),
+                        start_time=req.start_time,
+                        end_time=req.end_time,
+                        duration=effective_duration,
+                        progress_callback=_make_transcode_progress_cb(task_id, 50.0, 0.45),
+                    )
+                    done_message = (
+                        "¡Marca de agua procesada con FFmpeg Delogo! "
+                        "(Conecta PROPAINTER_API_URL para inpainting neuronal completo.)"
+                    )
+
+            clean_title = sanitize_filename(f"inpaint_{effective_title}")
+            final_filename = f"{clean_title}_clean.mp4"
+            file_size = final_file.stat().st_size if final_file.exists() else 0
+
+            await task_manager.update_task(
+                task_id,
+                status="completed",
+                progress=100,
+                step="Completado",
+                message=done_message,
+                file_path=str(final_file),
+                filename=final_filename,
+                file_size=file_size,
+            )
+    except Exception as e:
+        await task_manager.update_task(
+            task_id,
+            status="failed",
+            error=str(e),
+            message=f"Error en inpainting neuronal: {str(e)}",
+        )
+
 
 @router.post("/watermark/delogo")
 async def remove_watermark_delogo(req: WatermarkDelogoRequest, background_tasks: BackgroundTasks):
     """Level 2 Fast Delogo Watermark Removal."""
+    _validate_url_or_400(req.url)
     task_id = str(uuid.uuid4())
     await task_manager.create_task(task_id, req.model_dump())
     background_tasks.add_task(process_delogo_pipeline, task_id, req)
@@ -466,12 +515,14 @@ async def remove_watermark_delogo(req: WatermarkDelogoRequest, background_tasks:
         "success": True,
         "task_id": task_id,
         "method": "ffmpeg_delogo",
-        "message": "Tarea de eliminación de marca de agua (FFmpeg Delogo) encolada."
+        "message": "Tarea de eliminación de marca de agua (FFmpeg Delogo) encolada.",
     }
+
 
 @router.post("/watermark/ai-inpaint")
 async def remove_watermark_inpaint(req: WatermarkInpaintRequest, background_tasks: BackgroundTasks):
     """Level 3 Neural Video Inpainting (ProPainter / LaMa)."""
+    _validate_url_or_400(req.url)
     task_id = str(uuid.uuid4())
     await task_manager.create_task(task_id, req.model_dump())
     background_tasks.add_task(process_inpaint_pipeline, task_id, req)
@@ -479,15 +530,17 @@ async def remove_watermark_inpaint(req: WatermarkInpaintRequest, background_task
         "success": True,
         "task_id": task_id,
         "method": "ai_propainter",
-        "message": "Tarea de inpainting neuronal (ProPainter) encolada."
+        "message": "Tarea de inpainting neuronal (ProPainter) encolada.",
     }
+
 
 @router.get("/health")
 async def health_check():
-    """Returns system status, active cookies and ffmpeg availability."""
+    """Return system status, active cookies and ffmpeg availability."""
     return {
         "status": "online",
+        "version": "2.1.0",
         "ffmpeg": get_ffmpeg_path(),
         "cookies_loaded": COOKIES_FILE.exists() and COOKIES_FILE.stat().st_size > 0,
-        "platform": "vVideosdownloaderPro v2 Core API"
+        "platform": "vVideosdownloaderPro v2 Core API",
     }

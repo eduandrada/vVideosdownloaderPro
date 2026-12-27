@@ -106,6 +106,7 @@ export default function Home() {
         {/* Media Results Card */}
         {metadata && (
           <MediaCard
+            key={`${url}-${metadata.title}`}
             metadata={metadata}
             url={url}
             isDownloading={isDownloading}

@@ -32,6 +32,12 @@ export interface ImageFormat {
   height?: number;
 }
 
+export interface MediaPreview {
+  type: "video" | "embed" | "image";
+  direct_video_url?: string | null;
+  embed_url?: string | null;
+}
+
 export interface MediaMetadata {
   title: string;
   uploader: string;
@@ -45,6 +51,8 @@ export interface MediaMetadata {
   audio_formats: AudioFormat[];
   image_formats: ImageFormat[];
   is_direct_streamable: boolean;
+  preview?: MediaPreview;
+  suggested_mode?: "video" | "audio" | "image";
 }
 
 export interface TaskProgress {
@@ -70,4 +78,7 @@ export interface DownloadOptions {
   trim_start?: number;
   trim_end?: number;
   title?: string;
+  uploader?: string;
+  duration?: number;
+  thumbnail?: string;
 }

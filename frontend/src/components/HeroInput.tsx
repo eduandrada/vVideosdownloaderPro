@@ -60,7 +60,6 @@ export function HeroInput({
     if (pasted) {
       setCopiedSuccess(true);
       setTimeout(() => setCopiedSuccess(false), 2000);
-      onAnalyze(pasted);
     }
   };
 

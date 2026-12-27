@@ -187,6 +187,62 @@ export function useMediaDownloader() {
     };
   }, [url, analyzeUrl]);
 
+  // Shared SSE progress subscription helper (eliminates duplication)
+  const subscribeToTask = useCallback((
+    taskId: string,
+    fallbackFilename: string,
+    fallbackError: string,
+    confettiColors: string[]
+  ) => {
+    setActiveTaskId(taskId);
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close();
+    }
+
+    const es = new EventSource(getApiUrl(`/api/progress/${taskId}`));
+    eventSourceRef.current = es;
+
+    es.onmessage = (event) => {
+      try {
+        const data: TaskProgress = JSON.parse(event.data);
+        setProgressData(data);
+
+        if (data.status === "completed") {
+          es.close();
+          setIsDownloading(false);
+
+          try {
+            confetti({
+              particleCount: 90,
+              spread: 75,
+              origin: { y: 0.6 },
+              colors: confettiColors
+            });
+          } catch {}
+
+          const link = document.createElement("a");
+          link.href = getApiUrl(`/api/file/${taskId}`);
+          link.setAttribute("download", data.filename || fallbackFilename);
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+        } else if (data.status === "failed") {
+          es.close();
+          setIsDownloading(false);
+          setDownloadError(data.error || fallbackError);
+        }
+      } catch (e) {
+        console.error("SSE parse error", e);
+      }
+    };
+
+    es.onerror = () => {
+      es.close();
+      setIsDownloading(false);
+      setDownloadError("Se perdió la conexión de progreso con el servidor.");
+    };
+  }, []);
+
   // Start Download and connect to SSE stream
   const startDownload = useCallback(async (options: DownloadOptions) => {
     setIsDownloading(true);
@@ -206,69 +262,23 @@ export function useMediaDownloader() {
         body: JSON.stringify(options)
       });
 
-      const taskId = json.task_id;
-      setActiveTaskId(taskId);
-
-      // Close previous SSE if any
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-      }
-
-      // Connect to SSE Progress stream directly
-      const es = new EventSource(getApiUrl(`/api/progress/${taskId}`));
-      eventSourceRef.current = es;
-
-      es.onmessage = (event) => {
-        try {
-          const data: TaskProgress = JSON.parse(event.data);
-          setProgressData(data);
-
-          if (data.status === "completed") {
-            es.close();
-            setIsDownloading(false);
-
-            // Trigger confetti
-            try {
-              confetti({
-                particleCount: 80,
-                spread: 70,
-                origin: { y: 0.6 },
-                colors: ["#8B5CF6", "#06B6D4", "#EC4899", "#10B981"]
-              });
-            } catch {}
-
-            // Trigger browser download automatically
-            const link = document.createElement("a");
-            link.href = getApiUrl(`/api/file/${taskId}`);
-            link.setAttribute("download", data.filename || "download");
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-          } else if (data.status === "failed") {
-            es.close();
-            setIsDownloading(false);
-            setDownloadError(data.error || "Ocurrió un error en el procesamiento.");
-          }
-        } catch (e) {
-          console.error("SSE parse error", e);
-        }
-      };
-
-      es.onerror = () => {
-        // Fallback check
-        es.close();
-      };
+      subscribeToTask(
+        json.task_id,
+        "download",
+        "Ocurrió un error en el procesamiento.",
+        ["#8B5CF6", "#06B6D4", "#EC4899", "#10B981"]
+      );
     } catch (err: unknown) {
       setIsDownloading(false);
       const msg = err instanceof Error ? err.message : "Error de conexión con el servidor.";
       setDownloadError(msg);
     }
-  }, []);
+  }, [subscribeToTask]);
 
   // Process Watermark Removal (Delogo or AI Inpainting)
   const processWatermark = useCallback(async (params: {
     mode: "delogo" | "ai_inpaint";
-    box: { x: number; y: number; width: number; height: number };
+    box: { x: number; y: number; width: number; height: number; pct_x?: number; pct_y?: number; pct_w?: number; pct_h?: number };
     startTime?: number;
     endTime?: number;
   }) => {
@@ -279,14 +289,14 @@ export function useMediaDownloader() {
       status: "queued",
       progress: 5,
       step: params.mode === "ai_inpaint" ? "Inpainting IA" : "Delogo FFmpeg",
-      message: params.mode === "ai_inpaint" 
-        ? "Inicializando motor neuronal ProPainter..." 
+      message: params.mode === "ai_inpaint"
+        ? "Inicializando motor neuronal ProPainter..."
         : "Preparando interpolación algorítmica..."
     });
 
     try {
-      const endpoint = params.mode === "ai_inpaint" 
-        ? "/api/watermark/ai-inpaint" 
+      const endpoint = params.mode === "ai_inpaint"
+        ? "/api/watermark/ai-inpaint"
         : "/api/watermark/delogo";
 
       const json = await apiFetch<{ success: boolean; task_id: string }>(endpoint, {
@@ -302,59 +312,18 @@ export function useMediaDownloader() {
         })
       });
 
-      const taskId = json.task_id;
-      setActiveTaskId(taskId);
-
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-      }
-
-      const es = new EventSource(getApiUrl(`/api/progress/${taskId}`));
-      eventSourceRef.current = es;
-
-      es.onmessage = (event) => {
-        try {
-          const data: TaskProgress = JSON.parse(event.data);
-          setProgressData(data);
-
-          if (data.status === "completed") {
-            es.close();
-            setIsDownloading(false);
-
-            try {
-              confetti({
-                particleCount: 100,
-                spread: 80,
-                origin: { y: 0.6 },
-                colors: ["#06B6D4", "#8B5CF6", "#10B981"]
-              });
-            } catch {}
-
-            const link = document.createElement("a");
-            link.href = getApiUrl(`/api/file/${taskId}`);
-            link.setAttribute("download", data.filename || "clean_video.mp4");
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-          } else if (data.status === "failed") {
-            es.close();
-            setIsDownloading(false);
-            setDownloadError(data.error || "Ocurrió un error al remover la marca.");
-          }
-        } catch (e) {
-          console.error("SSE error", e);
-        }
-      };
-
-      es.onerror = () => {
-        es.close();
-      };
+      subscribeToTask(
+        json.task_id,
+        "clean_video.mp4",
+        "Ocurrió un error al remover la marca.",
+        ["#06B6D4", "#8B5CF6", "#10B981"]
+      );
     } catch (err: unknown) {
       setIsDownloading(false);
       const msg = err instanceof Error ? err.message : "Error al comunicar con el servidor.";
       setDownloadError(msg);
     }
-  }, [url, metadata]);
+  }, [url, metadata, subscribeToTask]);
 
   const resetAll = useCallback(() => {
     setUrl("");

@@ -244,7 +244,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               <span>Rotación de Proxies Residenciales</span>
             </div>
             <p className="text-gray-400 leading-relaxed text-[11px]">
-              OmniPull soporta la variable de entorno <code className="text-cyan-300 bg-white/5 px-1 py-0.5 rounded">PROXY_POOL</code> con IPs separadas por comas. El motor selecciona una IP aleatoria por petición para distribuir el tráfico y prevenir limitaciones de cuota.
+              vVideosdownloaderPro soporta la variable de entorno <code className="text-cyan-300 bg-white/5 px-1 py-0.5 rounded">PROXY_POOL</code> con IPs separadas por comas. El motor selecciona una IP aleatoria por petición para distribuir el tráfico y prevenir limitaciones de cuota.
             </p>
           </div>
         </div>
