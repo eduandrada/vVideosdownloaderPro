@@ -81,7 +81,7 @@ export function MediaCard({
 
   const handleDownload = (mode: "video" | "audio" | "image", formatId?: string) => {
     const options: DownloadOptions = {
-      url: url,
+      url: metadata.canonical_url || url,
       mode: mode,
       title: metadata.title,
       uploader: metadata.uploader,

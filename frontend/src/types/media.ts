@@ -39,6 +39,7 @@ export interface MediaPreview {
 }
 
 export interface MediaMetadata {
+  canonical_url?: string;
   title: string;
   uploader: string;
   duration: number;

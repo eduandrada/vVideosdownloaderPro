@@ -539,7 +539,7 @@ async def health_check():
     """Return system status, active cookies and ffmpeg availability."""
     return {
         "status": "online",
-        "version": "2.1.0",
+        "version": "2.2.0",
         "ffmpeg": get_ffmpeg_path(),
         "cookies_loaded": COOKIES_FILE.exists() and COOKIES_FILE.stat().st_size > 0,
         "platform": "vVideosdownloaderPro v2 Core API",

@@ -13,12 +13,14 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
 
   useEffect(() => {
     const checkHealth = () => {
-      apiFetch<{ status: string }>("/api/health", { timeoutMs: 3000 })
+      apiFetch<{ status: string }>("/api/health", { timeoutMs: 10000 })
         .then((d) => setIsLive(d.status === "online"))
-        .catch(() => setIsLive(false));
+        .catch(() => {
+          // Keep current state on single transient timeout during heavy transcoding
+        });
     };
     checkHealth();
-    const timer = setInterval(checkHealth, 8000);
+    const timer = setInterval(checkHealth, 15000);
     return () => clearInterval(timer);
   }, []);
 

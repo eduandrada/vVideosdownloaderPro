@@ -303,7 +303,7 @@ export function useMediaDownloader() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          url: url,
+          url: metadata?.canonical_url || url,
           box: params.box,
           start_time: params.startTime,
           end_time: params.endTime,

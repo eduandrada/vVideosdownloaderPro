@@ -17,7 +17,7 @@ PLATFORM_PATTERNS = {
     "instagram": r"(?:https?:\/\/)?(?:www\.)?instagram\.com",
     "tiktok": r"(?:https?:\/\/)?(?:www\.|vm\.|vt\.)?tiktok\.com",
     "twitter": r"(?:https?:\/\/)?(?:www\.|mobile\.)?(?:twitter\.com|x\.com)",
-    "facebook": r"(?:https?:\/\/)?(?:www\.|web\.|m\.)?(?:facebook\.com|fb\.watch)",
+    "facebook": r"(?:https?:\/\/)?(?:www\.|web\.|m\.|mbasic\.)?(?:facebook\.com|fb\.watch)",
     "pinterest": r"(?:https?:\/\/)?(?:www\.|[a-z]{2}\.)?pinterest\.(?:com|[a-z]{2,3}(?:\.[a-z]{2})?)|(?:https?:\/\/)?pin\.it",
 }
 
@@ -29,6 +29,36 @@ AUDIO_ONLY_HINTS = (
     "mixcloud.com",
     "audiomack.com",
 )
+
+SHORT_OR_SHARE_HOSTS = (
+    "fb.watch",
+    "vm.tiktok.com",
+    "vt.tiktok.com",
+    "pin.it",
+    "t.co",
+)
+
+# Modern desktop Chrome headers (consistent UA prevents Facebook /share/v/ 404 mismatches)
+DESKTOP_UA = USER_AGENTS[0]
+DEFAULT_BROWSER_HEADERS = {
+    "User-Agent": DESKTOP_UA,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "es-ES,es;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Sec-Fetch-Mode": "navigate",
+}
+
+
+def _detect_impersonate_target() -> Optional[Any]:
+    """Return a yt-dlp ImpersonateTarget if curl_cffi is installed, else None."""
+    try:
+        import curl_cffi  # noqa: F401
+        from yt_dlp.networking.impersonate import ImpersonateTarget
+        return ImpersonateTarget.from_str("chrome")
+    except Exception:
+        return None
+
+
+_IMPERSONATE_TARGET = _detect_impersonate_target()
 
 
 def detect_platform(url: str) -> Dict[str, str]:
@@ -74,6 +104,42 @@ def build_embed_url(url: str, info: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+def _needs_redirect_expansion(url: str) -> bool:
+    """Detect ephemeral share/short links that should be resolved to canonical URLs first."""
+    try:
+        parsed = urlparse(url)
+        host = (parsed.netloc or "").lower().removeprefix("www.")
+        path = (parsed.path or "").lower()
+    except Exception:
+        return False
+
+    if host in SHORT_OR_SHARE_HOSTS:
+        return True
+    if ("facebook.com" in host or "instagram.com" in host) and "/share/" in path:
+        return True
+    return False
+
+
+def _build_candidate_urls(primary_url: str, original_url: str) -> List[str]:
+    """Build ordered retry candidates (e.g. Facebook canonical -> original -> m.facebook)."""
+    candidates: List[str] = []
+    for u in (primary_url, original_url):
+        if u and u not in candidates:
+            candidates.append(u)
+
+    for u in list(candidates):
+        if "www.facebook.com/" in u:
+            alt = u.replace("www.facebook.com/", "m.facebook.com/")
+            if alt not in candidates:
+                candidates.append(alt)
+        elif "m.facebook.com/" in u:
+            alt = u.replace("m.facebook.com/", "www.facebook.com/")
+            if alt not in candidates:
+                candidates.append(alt)
+
+    return candidates
+
+
 class MediaExtractor:
     def __init__(self):
         self.proxy_pool: List[str] = [
@@ -85,12 +151,21 @@ class MediaExtractor:
             return random.choice(self.proxy_pool)
         return os.getenv("HTTP_PROXY") or os.getenv("HTTPS_PROXY")
 
-    def _get_base_ydl_opts(self, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        user_agent = random.choice(USER_AGENTS)
+    def _get_base_ydl_opts(
+        self,
+        extra: Optional[Dict[str, Any]] = None,
+        use_desktop_ua: bool = True,
+        use_impersonate: bool = True,
+    ) -> Dict[str, Any]:
+        user_agent = DESKTOP_UA if use_desktop_ua else random.choice(USER_AGENTS)
         opts: Dict[str, Any] = {
             "quiet": True,
             "no_warnings": True,
             "user_agent": user_agent,
+            "http_headers": {
+                **DEFAULT_BROWSER_HEADERS,
+                "User-Agent": user_agent,
+            },
             "nocheckcertificate": os.getenv("YTDLP_NO_CHECK_CERT", "0") == "1",
             "noplaylist": True,
             "socket_timeout": 25,
@@ -112,6 +187,9 @@ class MediaExtractor:
             },
         }
 
+        if use_impersonate and _IMPERSONATE_TARGET is not None:
+            opts["impersonate"] = _IMPERSONATE_TARGET
+
         if COOKIES_FILE.exists() and COOKIES_FILE.stat().st_size > 0:
             opts["cookiefile"] = str(COOKIES_FILE)
 
@@ -124,11 +202,29 @@ class MediaExtractor:
 
         return opts
 
-    def _resolve_url_sync(self, url: str) -> str:
-        """Turn YouTube search / playlist / channel links into a single video URL quickly."""
-        if not is_safe_public_url(url):
-            raise ValueError("URL inválida o no permitida.")
+    async def _expand_share_redirect(self, url: str) -> str:
+        """Follow HTTP redirects on share/short links to get the permanent canonical URL."""
+        if not _needs_redirect_expansion(url):
+            return url
+        try:
+            async with httpx.AsyncClient(
+                timeout=12.0,
+                follow_redirects=True,
+                headers=DEFAULT_BROWSER_HEADERS,
+            ) as client:
+                resp = await client.get(url)
+                final_url = str(resp.url)
+                # Ignore redirects to login walls
+                if any(block in final_url.lower() for block in ("/login", "checkpoint", "challenge")):
+                    return url
+                if is_safe_public_url(final_url):
+                    return final_url
+        except Exception:
+            pass
+        return url
 
+    def _resolve_youtube_sync(self, url: str) -> str:
+        """Turn YouTube search / playlist / channel links into a single video URL quickly."""
         try:
             parsed = urlparse(url)
             host = (parsed.netloc or "").lower()
@@ -178,8 +274,11 @@ class MediaExtractor:
         )
 
     async def resolve_url(self, url: str) -> str:
+        if not is_safe_public_url(url):
+            raise ValueError("URL inválida o no permitida.")
+        expanded = await self._expand_share_redirect(url)
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(None, self._resolve_url_sync, url)
+        return await loop.run_in_executor(None, self._resolve_youtube_sync, expanded)
 
     async def download_thumbnail(self, thumb_url: Optional[str], stem: str) -> Optional[Path]:
         """Safely download thumbnail image for embedding into MP3/M4A files."""
@@ -187,7 +286,7 @@ class MediaExtractor:
             return None
         try:
             async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
-                resp = await client.get(thumb_url, headers={"User-Agent": random.choice(USER_AGENTS)})
+                resp = await client.get(thumb_url, headers=DEFAULT_BROWSER_HEADERS)
                 if resp.status_code != 200 or not resp.content:
                     return None
                 ctype = (resp.headers.get("content-type") or "").lower()
@@ -204,11 +303,31 @@ class MediaExtractor:
         """Extract metadata without downloading the media, grouped by formats."""
         platform_info = detect_platform(url)
         resolved_url = await self.resolve_url(url)
+        candidates = _build_candidate_urls(resolved_url, url)
 
-        def _extract():
-            ydl_opts = self._get_base_ydl_opts({"skip_download": True})
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                return ydl.extract_info(resolved_url, download=False)
+        def _extract() -> Dict[str, Any]:
+            last_err: Optional[Exception] = None
+            attempts = [
+                (cand, True, True) for cand in candidates
+            ] + [
+                (candidates[0], False, False)
+            ]
+            for cand_url, desktop_ua, use_imp in attempts:
+                try:
+                    ydl_opts = self._get_base_ydl_opts(
+                        {"skip_download": True},
+                        use_desktop_ua=desktop_ua,
+                        use_impersonate=use_imp,
+                    )
+                    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                        result = ydl.extract_info(cand_url, download=False)
+                        if result:
+                            return result
+                except Exception as exc:
+                    last_err = exc
+            if last_err:
+                raise last_err
+            raise RuntimeError("No se obtuvo información multimedia del enlace.")
 
         loop = asyncio.get_running_loop()
         try:
@@ -230,14 +349,16 @@ class MediaExtractor:
                     "Acceso restringido por la plataforma (Error 403). "
                     "Se sugiere cargar cookies.txt en el menú superior o reintentar en unos segundos."
                 )
+            if "404" in msg or "Not Found" in msg:
+                raise ValueError(
+                    "El enlace temporal devolvió 404 (no encontrado). "
+                    "Si es un enlace /share/ de Facebook, abre el video y copia la URL directa de la barra de direcciones."
+                )
             if "Video unavailable" in msg or "not available" in msg.lower():
                 raise ValueError("El video o publicación no está disponible o fue eliminado por el autor.")
 
             clean_msg = re.sub(r"^(ERROR:\s*(\[[^\]]+\]\s*)?)+", "", msg).strip()
             raise ValueError(f"No se pudo extraer información: {clean_msg}")
-
-        if not info:
-            raise ValueError("No se obtuvo información multimedia del enlace.")
 
         # Preserve carousel entries before flattening
         original_entries = info.get("entries") if isinstance(info.get("entries"), list) else None
@@ -247,6 +368,10 @@ class MediaExtractor:
                 if isinstance(entry, dict) and entry.get("formats"):
                     info = entry
                     break
+
+        canonical_url = info.get("webpage_url") or resolved_url
+        if not is_safe_public_url(canonical_url):
+            canonical_url = resolved_url
 
         duration = int(info.get("duration") or 0)
         title = info.get("title") or "Sin título"
@@ -273,7 +398,6 @@ class MediaExtractor:
             format_id = str(f.get("format_id") or "")
             format_note = str(f.get("format_note") or "")
 
-            # Skip watermarked TikTok variants when better alternatives exist
             is_watermarked = "watermark" in format_note.lower() and "no" not in format_note.lower()
 
             if vcodec != "none" and height and height >= 144:
@@ -307,7 +431,6 @@ class MediaExtractor:
                         "url": f.get("url") if has_audio else None,
                     })
 
-        # Fallback if every format was marked watermarked
         if not video_formats:
             for f in raw_formats:
                 vcodec = f.get("vcodec") or "none"
@@ -327,7 +450,6 @@ class MediaExtractor:
                         "url": f.get("url") if acodec != "none" else None,
                     })
 
-        # Sort video formats descending by resolution, fps, mp4 preference, audio availability
         video_formats.sort(
             key=lambda x: (
                 x["height"],
@@ -383,7 +505,7 @@ class MediaExtractor:
                 "height": 1080,
             })
 
-        # 4. Smart preview object (prefer progressive MP4 URL, then embed, then image)
+        # 4. Smart preview object
         progressive_mp4 = next(
             (vf["url"] for vf in video_formats if vf.get("has_audio") and vf.get("url") and vf.get("ext") == "mp4"),
             None,
@@ -392,7 +514,7 @@ class MediaExtractor:
             (vf["url"] for vf in video_formats if vf.get("has_audio") and vf.get("url")),
             None,
         )
-        embed_url = build_embed_url(resolved_url, info)
+        embed_url = build_embed_url(canonical_url, info)
 
         if direct_video_url:
             preview = {"type": "video", "direct_video_url": direct_video_url, "embed_url": embed_url}
@@ -411,6 +533,7 @@ class MediaExtractor:
             suggested_mode = "video"
 
         return {
+            "canonical_url": canonical_url,
             "title": title,
             "uploader": uploader,
             "duration": duration,
@@ -443,9 +566,10 @@ class MediaExtractor:
         extract_audio: bool = False,
         progress_callback: Optional[Callable] = None,
     ) -> Tuple[Path, Dict[str, Any]]:
-        """Download requested stream (always merging audio for video) and return (path, info)."""
+        """Download requested stream (always merging audio for video) with multi-candidate retries."""
         loop = asyncio.get_running_loop()
         resolved_url = await self.resolve_url(url)
+        candidates = _build_candidate_urls(resolved_url, url)
         out_template = str(TEMP_DIR / "%(id)s.%(ext)s")
 
         def hook(d):
@@ -480,7 +604,6 @@ class MediaExtractor:
         if extract_audio:
             ydl_opts["format"] = "bestaudio/best"
         elif format_id:
-            # Always attempt to merge selected video stream with best audio.
             ydl_opts["format"] = (
                 f"{format_id}+bestaudio[ext=m4a]/"
                 f"{format_id}+bestaudio/"
@@ -495,22 +618,44 @@ class MediaExtractor:
                 "best[ext=mp4]/best"
             )
 
-        full_opts = self._get_base_ydl_opts(ydl_opts)
-
         def _run_dl() -> Tuple[Path, Dict[str, Any]]:
-            with yt_dlp.YoutubeDL(full_opts) as ydl:
-                info = ydl.extract_info(resolved_url, download=True)
-                if isinstance(info, dict) and info.get("entries"):
-                    for entry in info["entries"]:
-                        if isinstance(entry, dict):
-                            info = entry
-                            break
-                filename = ydl.prepare_filename(info)
-                base, _ = os.path.splitext(filename)
-                for candidate in (filename, f"{base}.mp4", f"{base}.mkv", f"{base}.webm", f"{base}.m4a"):
-                    if os.path.exists(candidate):
-                        return Path(candidate), info
-                return Path(filename), info
+            last_err: Optional[Exception] = None
+            attempts = [
+                (cand, True, True) for cand in candidates
+            ] + [
+                (candidates[0], False, False)
+            ]
+            for cand_url, desktop_ua, use_imp in attempts:
+                try:
+                    full_opts = self._get_base_ydl_opts(
+                        ydl_opts,
+                        use_desktop_ua=desktop_ua,
+                        use_impersonate=use_imp,
+                    )
+                    with yt_dlp.YoutubeDL(full_opts) as ydl:
+                        info = ydl.extract_info(cand_url, download=True)
+                        if isinstance(info, dict) and info.get("entries"):
+                            for entry in info["entries"]:
+                                if isinstance(entry, dict):
+                                    info = entry
+                                    break
+                        filename = ydl.prepare_filename(info)
+                        base, _ = os.path.splitext(filename)
+                        for candidate in (
+                            filename,
+                            f"{base}.mp4",
+                            f"{base}.mkv",
+                            f"{base}.webm",
+                            f"{base}.m4a",
+                        ):
+                            if os.path.exists(candidate):
+                                return Path(candidate), info
+                        return Path(filename), info
+                except Exception as exc:
+                    last_err = exc
+            if last_err:
+                raise last_err
+            raise RuntimeError("No se pudo descargar el contenido multimedia.")
 
         return await loop.run_in_executor(None, _run_dl)
 
