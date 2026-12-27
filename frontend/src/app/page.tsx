@@ -14,6 +14,7 @@ import { MediaCard } from "@/components/MediaCard";
 import { ProgressBar } from "@/components/ProgressBar";
 import { SettingsModal } from "@/components/SettingsModal";
 import { Footer } from "@/components/Footer";
+import { InstallPluginCard } from "@/components/InstallPluginCard";
 import { useMediaDownloader } from "@/hooks/useMediaDownloader";
 
 export default function Home() {
@@ -167,6 +168,9 @@ export default function Home() {
                 </p>
               </div>
             </div>
+
+            {/* Smart Plugin & Mobile PWA Install */}
+            <InstallPluginCard />
 
             {/* Platform Compatibility List */}
             <div className="glass-panel p-8 rounded-3xl border border-white/5 flex flex-col md:flex-row items-center justify-between gap-6">

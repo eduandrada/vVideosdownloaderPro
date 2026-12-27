@@ -1,12 +1,23 @@
 {
+  "id": "/",
   "name": "vVideosdownloaderPro v2",
   "short_name": "vVideoPro",
   "description": "Suite Multimedia de Descarga y Transcodificación 4K",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#090A0F",
   "theme_color": "#090A0F",
   "orientation": "portrait-primary",
+  "categories": ["multimedia", "utilities"],
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "url": "url",
+      "text": "url"
+    }
+  },
   "icons": [
     {
       "src": "/favicon.ico",

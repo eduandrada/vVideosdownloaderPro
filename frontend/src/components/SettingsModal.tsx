@@ -13,6 +13,7 @@ import {
   Globe
 } from "lucide-react";
 import { apiFetch, getApiBaseUrl, setCustomApiUrl, getCustomApiUrl } from "@/lib/api";
+import { InstallPluginCard } from "@/components/InstallPluginCard";
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -142,6 +143,11 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               Gestión de Anti-bloqueos, Cookies de Sesión y Estado del Servidor
             </p>
           </div>
+        </div>
+
+        {/* Smart Plugin & Mobile App Install */}
+        <div className="mb-6">
+          <InstallPluginCard compact />
         </div>
 
         {/* Backend API Connection Box */}

@@ -1,7 +1,10 @@
 import asyncio
+import io
 import json
+import mimetypes
 import os
 import uuid
+import zipfile
 from pathlib import Path
 from typing import Optional
 
@@ -276,10 +279,36 @@ async def download_file(task_id: str):
         )
 
     filename = task.get("filename", "download")
+    guessed_mime, _ = mimetypes.guess_type(filename)
+    media_type = guessed_mime or "application/octet-stream"
     return FileResponse(
         path=file_path,
         filename=filename,
-        media_type="application/octet-stream",
+        media_type=media_type,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/plugin/download")
+async def download_extension_plugin():
+    """Package and serve the Manifest V3 browser extension as a ready-to-install ZIP."""
+    ext_dir = Path(__file__).resolve().parent.parent.parent / "extension"
+    if not ext_dir.exists():
+        raise HTTPException(status_code=404, detail="Carpeta de extensión no encontrada.")
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for file_path in sorted(ext_dir.rglob("*")):
+            if file_path.is_file():
+                zf.write(file_path, arcname=f"vVideosdownloaderPro-extension/{file_path.relative_to(ext_dir)}")
+    buf.seek(0)
+    return StreamingResponse(
+        buf,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": 'attachment; filename="vVideosdownloaderPro-extension.zip"',
+            "Cache-Control": "no-store",
+        },
     )
 
 
@@ -555,7 +584,7 @@ async def health_check():
     session = inspect_cookies_file(COOKIES_FILE)
     return {
         "status": "online",
-        "version": "2.3.0",
+        "version": "2.4.0",
         "ffmpeg": get_ffmpeg_path(),
         "cookies_loaded": session["loaded"] and session["valid_format"],
         "authenticated_platforms": session["authenticated_platforms"],

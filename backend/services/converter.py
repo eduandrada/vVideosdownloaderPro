@@ -256,38 +256,41 @@ class MediaConverter:
             video_kbits = max(200.0, (total_kbits - audio_kbits) / duration)
             cmd.extend([
                 "-map", "0:v:0", "-map", "0:a:0?",
+                "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
                 "-c:v", "libx264", "-pix_fmt", "yuv420p",
                 "-b:v", f"{int(video_kbits)}k",
                 "-maxrate", f"{int(video_kbits * 1.3)}k",
                 "-bufsize", f"{int(video_kbits * 2)}k",
                 "-c:a", "aac", "-b:a", "96k",
-                "-preset", "veryfast",
+                "-preset", "veryfast", "-threads", "0",
                 "-movflags", "+faststart",
             ])
         elif fmt == "webm":
             cmd.extend([
                 "-map", "0:v:0", "-map", "0:a:0?",
                 "-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0",
-                "-deadline", "good", "-cpu-used", "4", "-row-mt", "1",
+                "-deadline", "good", "-cpu-used", "4", "-row-mt", "1", "-threads", "0",
                 "-c:a", "libopus", "-b:a", "128k",
             ])
         elif fmt == "avi":
             cmd.extend([
                 "-map", "0:v:0", "-map", "0:a:0?",
-                "-c:v", "mpeg4", "-qscale:v", "3",
+                "-c:v", "mpeg4", "-qscale:v", "3", "-threads", "0",
                 "-c:a", "libmp3lame", "-b:a", "192k",
             ])
         elif fmt == "mov":
             cmd.extend([
                 "-map", "0:v:0", "-map", "0:a:0?",
-                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "22",
+                "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "22", "-threads", "0",
                 "-c:a", "aac", "-b:a", "192k",
                 "-movflags", "+faststart",
             ])
         else:  # mp4
             cmd.extend([
                 "-map", "0:v:0", "-map", "0:a:0?",
-                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "22",
+                "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "22", "-threads", "0",
                 "-c:a", "aac", "-b:a", "192k",
                 "-movflags", "+faststart",
             ])
@@ -350,9 +353,9 @@ class MediaConverter:
         cmd = [
             "-i", str(input_path),
             "-map", "0:v:0", "-map", "0:a:0?",
-            "-vf", delogo_filter,
+            "-vf", f"{delogo_filter},scale=trunc(iw/2)*2:trunc(ih/2)*2",
             "-c:v", "libx264", "-pix_fmt", "yuv420p",
-            "-preset", "veryfast", "-crf", "19",
+            "-preset", "veryfast", "-crf", "19", "-threads", "0",
             "-c:a", "copy",
             "-movflags", "+faststart",
             str(output_file),

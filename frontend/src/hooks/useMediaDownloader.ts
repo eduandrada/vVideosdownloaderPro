@@ -242,6 +242,12 @@ export function useMediaDownloader() {
           document.body.appendChild(link);
           link.click();
           document.body.removeChild(link);
+
+          // On iOS/Android Safari/Chrome, scroll to the completed card so the manual download button is always visible.
+          const tracker = document.getElementById("progress-tracker");
+          if (tracker) {
+            tracker.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
         } else if (data.status === "failed") {
           es.close();
           setIsDownloading(false);
