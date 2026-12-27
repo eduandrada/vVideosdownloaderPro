@@ -3,7 +3,7 @@ import { Shield, Cpu } from "lucide-react";
 
 export function Footer() {
   return (
-    <footer className="w-full mt-24 border-t border-white/5 py-12 px-4 sm:px-8 text-center text-xs text-gray-500 bg-black/40">
+    <footer className="w-full mt-24 border-t border-white/5 pt-12 pb-safe px-safe sm:px-8 text-center text-xs text-gray-500 bg-black/40">
       <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
         <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-3 text-center sm:text-left">
           <span className="font-bold text-gray-300 tracking-wide">

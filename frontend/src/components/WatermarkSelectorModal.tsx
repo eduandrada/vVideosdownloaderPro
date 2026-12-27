@@ -88,10 +88,11 @@ export function WatermarkSelectorModal({
     pct_h: boxPct.h,
   };
 
-  // Drag handlers
-  const handleMouseDownDrag = (e: React.MouseEvent) => {
+  // Pointer handlers (works on both Desktop mouse and iPhone / Android touch)
+  const handlePointerDownDrag = (e: React.PointerEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
     setIsDragging(true);
     dragStartRef.current = {
       mouseX: e.clientX,
@@ -103,9 +104,10 @@ export function WatermarkSelectorModal({
     };
   };
 
-  const handleMouseDownResize = (e: React.MouseEvent) => {
+  const handlePointerDownResize = (e: React.PointerEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
     setIsResizing(true);
     dragStartRef.current = {
       mouseX: e.clientX,
@@ -117,7 +119,7 @@ export function WatermarkSelectorModal({
     };
   };
 
-  const handleMouseMove = (e: React.MouseEvent) => {
+  const handlePointerMove = (e: React.PointerEvent) => {
     if (!containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
 
@@ -140,7 +142,7 @@ export function WatermarkSelectorModal({
     }
   };
 
-  const handleMouseUp = () => {
+  const handlePointerUp = () => {
     setIsDragging(false);
     setIsResizing(false);
   };
@@ -178,9 +180,10 @@ export function WatermarkSelectorModal({
 
   return (
     <div 
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-xl animate-in fade-in duration-200 select-none"
-      onMouseMove={handleMouseMove}
-      onMouseUp={handleMouseUp}
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-xl animate-in fade-in duration-200 select-none pb-safe pt-safe"
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
     >
       <div className="w-full max-w-4xl glass-panel-glow rounded-3xl p-5 sm:p-8 border border-white/10 relative max-h-[95vh] overflow-y-auto shadow-2xl flex flex-col gap-6">
         {/* Header */}
@@ -245,8 +248,8 @@ export function WatermarkSelectorModal({
 
             {/* Draggable & Resizable Selection Box */}
             <div
-              onMouseDown={handleMouseDownDrag}
-              className={`absolute cursor-move border-2 ${
+              onPointerDown={handlePointerDownDrag}
+              className={`absolute cursor-move touch-none border-2 ${
                 method === "ai_inpaint" 
                   ? "border-violet-400 bg-violet-500/20 shadow-lg shadow-violet-500/30" 
                   : "border-cyan-400 bg-cyan-500/20 shadow-lg shadow-cyan-500/30"
@@ -264,10 +267,10 @@ export function WatermarkSelectorModal({
                 <span>{actualBoxPixels.width}x{actualBoxPixels.height}px</span>
               </div>
 
-              {/* Resize Handle on Bottom-Right */}
+              {/* Resize Handle on Bottom-Right (larger tap target for iPhone) */}
               <div
-                onMouseDown={handleMouseDownResize}
-                className="absolute -bottom-1.5 -right-1.5 w-4 h-4 bg-white rounded-full border-2 border-cyan-500 cursor-nwse-resize shadow-md hover:scale-125 transition-transform"
+                onPointerDown={handlePointerDownResize}
+                className="absolute -bottom-3 -right-3 w-7 h-7 sm:w-5 sm:h-5 sm:-bottom-2 sm:-right-2 bg-white rounded-full border-2 border-cyan-500 cursor-nwse-resize touch-none shadow-md hover:scale-125 transition-transform"
                 title="Arrastra para redimensionar"
               />
             </div>

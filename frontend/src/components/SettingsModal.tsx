@@ -19,15 +19,36 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
+interface PlatformSessionStatus {
+  label: string;
+  has_cookies: boolean;
+  authenticated: boolean;
+  expired: boolean;
+  matched_auth_names: string[];
+}
+
+interface CookieSessionReport {
+  loaded: boolean;
+  valid_format: boolean;
+  total_cookies: number;
+  active_cookies: number;
+  expired_cookies: number;
+  platforms: Record<string, PlatformSessionStatus>;
+  authenticated_platforms: string[];
+}
+
 interface HealthData {
   status?: string;
+  version?: string;
   ffmpeg?: string;
   cookies_loaded?: boolean;
+  authenticated_platforms?: string[];
   platform?: string;
 }
 
 export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [health, setHealth] = useState<HealthData | null>(null);
+  const [sessionReport, setSessionReport] = useState<CookieSessionReport | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [apiUrlInput, setApiUrlInput] = useState<string>("");
@@ -42,9 +63,12 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   }
 
   const checkHealth = useCallback(() => {
-    apiFetch<HealthData>("/api/health", { timeoutMs: 3000 })
+    apiFetch<HealthData>("/api/health", { timeoutMs: 8000 })
       .then((data) => setHealth(data))
       .catch(() => setHealth({ status: "offline" }));
+    apiFetch<{ success: boolean; session: CookieSessionReport }>("/api/cookies/status", { timeoutMs: 8000 })
+      .then((data) => setSessionReport(data.session))
+      .catch(() => setSessionReport(null));
   }, []);
 
   useEffect(() => {
@@ -185,21 +209,45 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                 {health?.ffmpeg ? "Integrado y Listo" : "Detectando..."}
               </span>
             </div>
-            <div className="p-3 rounded-xl bg-black/40 border border-white/5 col-span-2">
-              <span className="text-gray-500 block">Cookies de Sesión (Meta / YouTube):</span>
-              <span className={`font-semibold flex items-center gap-1.5 mt-1 ${health?.cookies_loaded ? "text-emerald-400" : "text-amber-400"}`}>
+            <div className="p-3 rounded-xl bg-black/40 border border-white/5 col-span-2 space-y-2">
+              <span className="text-gray-500 block">Estado de sesión verificada (cookies.txt):</span>
+              <span className={`font-semibold flex items-center gap-1.5 ${health?.cookies_loaded ? "text-emerald-400" : "text-amber-400"}`}>
                 {health?.cookies_loaded ? (
                   <>
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Activas (Bypass 403 habilitado)</span>
+                    <span>
+                      Cargadas ({sessionReport?.active_cookies ?? 0} activas / {sessionReport?.expired_cookies ?? 0} expiradas)
+                    </span>
                   </>
                 ) : (
                   <>
                     <AlertTriangle className="w-3.5 h-3.5" />
-                    <span>No cargadas (Usando User-Agents rotativos)</span>
+                    <span>No cargadas (YouTube puede pedir verificar inicio de sesión)</span>
                   </>
                 )}
               </span>
+
+              {sessionReport && sessionReport.loaded && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
+                  {Object.entries(sessionReport.platforms).map(([key, info]) => (
+                    <div
+                      key={key}
+                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium flex items-center justify-between gap-1 ${
+                        info.authenticated
+                          ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                          : info.expired
+                          ? "bg-red-500/10 border-red-500/30 text-red-300"
+                          : "bg-white/[0.03] border-white/10 text-gray-400"
+                      }`}
+                    >
+                      <span className="truncate">{info.label}</span>
+                      <span>
+                        {info.authenticated ? "OK" : info.expired ? "Expirada" : "Sin sesión"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>

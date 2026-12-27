@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from config import COOKIES_FILE, MAX_COOKIES_SIZE_BYTES, get_ffmpeg_path, is_safe_public_url
 from services.converter import converter, sanitize_filename
 from services.extractor import extractor
+from services.session_checker import inspect_cookies_file
 from services.task_manager import task_manager
 
 router = APIRouter(prefix="/api", tags=["Media Downloader"])
@@ -311,11 +312,25 @@ async def upload_cookies(
             )
 
         COOKIES_FILE.write_bytes(content)
-        return {"success": True, "message": "Archivo cookies.txt cargado con éxito."}
+        session_status = inspect_cookies_file(COOKIES_FILE)
+        return {
+            "success": True,
+            "message": "Archivo cookies.txt cargado y verificado con éxito.",
+            "session": session_status,
+        }
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"No se pudo guardar cookies.txt: {e}")
+
+
+@router.get("/cookies/status")
+async def cookies_status():
+    """Return per-platform session status without exposing any cookie values."""
+    return {
+        "success": True,
+        "session": inspect_cookies_file(COOKIES_FILE),
+    }
 
 
 # =========================================================================
@@ -537,10 +552,12 @@ async def remove_watermark_inpaint(req: WatermarkInpaintRequest, background_task
 @router.get("/health")
 async def health_check():
     """Return system status, active cookies and ffmpeg availability."""
+    session = inspect_cookies_file(COOKIES_FILE)
     return {
         "status": "online",
-        "version": "2.2.0",
+        "version": "2.3.0",
         "ffmpeg": get_ffmpeg_path(),
-        "cookies_loaded": COOKIES_FILE.exists() and COOKIES_FILE.stat().st_size > 0,
+        "cookies_loaded": session["loaded"] and session["valid_format"],
+        "authenticated_platforms": session["authenticated_platforms"],
         "platform": "vVideosdownloaderPro v2 Core API",
     }
