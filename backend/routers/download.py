@@ -13,7 +13,7 @@ from fastapi import APIRouter, BackgroundTasks, File, Header, HTTPException, Upl
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from config import COOKIES_FILE, MAX_COOKIES_SIZE_BYTES, USER_AGENT_FILE, get_ffmpeg_path, is_safe_public_url
+from config import COOKIES_FILE, MAX_COOKIES_SIZE_BYTES, USER_AGENT_FILE, detect_js_runtimes, get_ffmpeg_path, is_safe_public_url
 from services.converter import converter, sanitize_filename
 from services.extractor import ExtractionError, extractor, get_last_diagnostic
 from services.session_checker import filter_and_deduplicate_netscape_cookies, inspect_cookies_file
@@ -496,6 +496,7 @@ async def test_cookies_endpoint():
             "status": "ok",
             "message": f"Cookies operativas: extracción verificada ('{data.get('title', 'OK')}').",
             "session": session,
+            "last_diagnostic": get_last_diagnostic(),
         }
     except Exception as e:
         msg = str(e)
@@ -511,6 +512,7 @@ async def test_cookies_endpoint():
             "status": status,
             "message": msg[:300],
             "session": session,
+            "last_diagnostic": get_last_diagnostic(),
         }
 
 
@@ -742,16 +744,17 @@ async def remove_watermark_inpaint(req: WatermarkInpaintRequest, background_task
 
 @router.get("/health")
 async def health_check():
-    """Return system status, yt-dlp version, active cookies and ffmpeg availability."""
+    """Return system status, yt-dlp version, JS runtimes, active cookies and ffmpeg availability."""
     import yt_dlp
     session = inspect_cookies_file(COOKIES_FILE)
     return {
         "status": "online",
-        "version": "3.0.1",
+        "version": "3.1.0",
         "yt_dlp_version": yt_dlp.version.__version__,
+        "js_runtimes": list(detect_js_runtimes().keys()),
         "ffmpeg": get_ffmpeg_path(),
         "cookies_loaded": session["loaded"] and session["valid_format"],
         "authenticated_platforms": session["authenticated_platforms"],
         "last_diagnostic": get_last_diagnostic(),
-        "platform": "vVideosdownloaderPro v3.0.1 Core API",
+        "platform": "vVideosdownloaderPro v3.1.0 Core API",
     }

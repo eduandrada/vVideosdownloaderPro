@@ -12,7 +12,15 @@ import {
   Cpu, 
   Globe
 } from "lucide-react";
-import { apiFetch, getApiBaseUrl, setCustomApiUrl, getCustomApiUrl } from "@/lib/api";
+import {
+  apiFetch,
+  getApiBaseUrl,
+  setCustomApiUrl,
+  getCustomApiUrl,
+  LOCAL_ENGINE_URL,
+  CLOUD_ENGINE_URL,
+  probeLocalEngine,
+} from "@/lib/api";
 import { InstallPluginCard } from "@/components/InstallPluginCard";
 
 interface SettingsModalProps {
@@ -56,6 +64,7 @@ interface HealthData {
   status?: string;
   version?: string;
   yt_dlp_version?: string;
+  js_runtimes?: string[];
   ffmpeg?: string;
   cookies_loaded?: boolean;
   authenticated_platforms?: string[];
@@ -75,6 +84,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [testResult, setTestResult] = useState<{ success: boolean; status: string; message: string } | null>(null);
   const [apiUrlInput, setApiUrlInput] = useState<string>("");
   const [saveUrlSuccess, setSaveUrlSuccess] = useState(false);
+  const [localEngineDetected, setLocalEngineDetected] = useState(false);
   const [prevOpen, setPrevOpen] = useState(isOpen);
 
   if (isOpen !== prevOpen) {
@@ -99,8 +109,17 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   useEffect(() => {
     if (isOpen) {
       checkHealth();
+      probeLocalEngine().then(setLocalEngineDetected).catch(() => setLocalEngineDetected(false));
     }
   }, [isOpen, checkHealth]);
+
+  const handleQuickSwitch = (targetUrl: string) => {
+    setApiUrlInput(targetUrl);
+    setCustomApiUrl(targetUrl);
+    setSaveUrlSuccess(true);
+    setTimeout(() => setSaveUrlSuccess(false), 2000);
+    checkHealth();
+  };
 
   const handleSaveApiUrl = () => {
     let clean = apiUrlInput.trim();
@@ -121,12 +140,19 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     setTestingCookies(true);
     setTestResult(null);
     try {
-      const data = await apiFetch<{ success: boolean; status: string; message: string; session?: CookieSessionReport }>(
+      const data = await apiFetch<{
+        success: boolean;
+        status: string;
+        message: string;
+        session?: CookieSessionReport;
+        last_diagnostic?: LastDiagnostic;
+      }>(
         "/api/cookies/test",
-        { method: "POST", timeoutMs: 25000 }
+        { method: "POST", timeoutMs: 32000 }
       );
       setTestResult({ success: data.success, status: data.status, message: data.message });
       if (data.session) setSessionReport(data.session);
+      if (data.last_diagnostic) setLastDiagnostic(data.last_diagnostic);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "No se pudo probar las cookies.";
       setTestResult({ success: false, status: "error", message: msg });
@@ -209,7 +235,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="text-xl font-bold text-white">Configuración vVideosdownloaderPro v3.0.1</h3>
+            <h3 className="text-xl font-bold text-white">Configuración vVideosdownloaderPro v3.1.0</h3>
             <p className="text-xs text-gray-400 mt-0.5">
               Gestión de Anti-bloqueos, Cookies de Sesión y Estado del Servidor
             </p>
@@ -237,8 +263,37 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             </span>
           </div>
 
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => handleQuickSwitch(LOCAL_ENGINE_URL)}
+              className={`px-3 py-2 rounded-xl border text-[11px] font-semibold transition text-left flex items-center justify-between gap-1 ${
+                apiUrlInput.includes("127.0.0.1") || apiUrlInput.includes("localhost")
+                  ? "bg-emerald-500/15 border-emerald-400/50 text-emerald-200"
+                  : "bg-white/[0.03] border-white/10 text-gray-300 hover:bg-white/[0.07]"
+              }`}
+            >
+              <span>🏠 Motor Local PC</span>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${localEngineDetected ? "bg-emerald-500/20 text-emerald-300" : "bg-white/5 text-gray-500"}`}>
+                {localEngineDetected ? "Activo" : "0 Bloq."}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleQuickSwitch(CLOUD_ENGINE_URL)}
+              className={`px-3 py-2 rounded-xl border text-[11px] font-semibold transition text-left flex items-center justify-between gap-1 ${
+                apiUrlInput.includes("onrender.com")
+                  ? "bg-cyan-500/15 border-cyan-400/50 text-cyan-200"
+                  : "bg-white/[0.03] border-white/10 text-gray-300 hover:bg-white/[0.07]"
+              }`}
+            >
+              <span>☁️ Nube Render</span>
+              <span className="text-[10px] text-gray-400">Móvil</span>
+            </button>
+          </div>
+
           <p className="text-[11px] text-gray-400">
-            Ingresa la URL de tu API en Render (ej. <code className="text-cyan-300">https://vvideosdownloaderpro-1.onrender.com</code>):
+            Para YouTube 4K sin bloqueos de IP de datacenter en PC, ejecuta <code className="text-emerald-300">Iniciar_Motor_Local.bat</code> y selecciona <strong>Motor Local PC</strong>.
           </p>
 
           <div className="flex gap-2">
@@ -280,10 +335,12 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               </span>
             </div>
             <div className="p-3 rounded-xl bg-black/40 border border-white/5">
-              <span className="text-gray-500 block">Motor FFmpeg:</span>
+              <span className="text-gray-500 block">Motor FFmpeg & JS:</span>
               <span className="font-semibold text-cyan-300 flex items-center gap-1.5 mt-1">
                 <Cpu className="w-3.5 h-3.5" />
-                {health?.ffmpeg ? "Integrado y Listo" : "Detectando..."}
+                {health?.ffmpeg
+                  ? `Listo${health.js_runtimes?.length ? ` • ${health.js_runtimes.join("/")}` : ""}`
+                  : "Detectando..."}
               </span>
             </div>
             <div className="p-3 rounded-xl bg-black/40 border border-white/5 col-span-2 space-y-2">

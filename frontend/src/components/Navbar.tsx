@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { Zap, ShieldCheck } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, isUsingLocalEngine } from "@/lib/api";
 
 interface NavbarProps {
   onOpenSettings: () => void;
@@ -11,9 +11,11 @@ interface NavbarProps {
 export function Navbar({ onOpenSettings }: NavbarProps) {
   const [isLive, setIsLive] = useState(false);
   const [ytReady, setYtReady] = useState<boolean | null>(null);
+  const [isLocal, setIsLocal] = useState(false);
 
   useEffect(() => {
     const checkHealth = () => {
+      setIsLocal(isUsingLocalEngine());
       apiFetch<{ status: string; authenticated_platforms?: string[] }>("/api/health", { timeoutMs: 10000 })
         .then((d) => {
           setIsLive(d.status === "online");
@@ -42,7 +44,7 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
                 vVideos<span className="text-gradient">downloaderPro</span>
               </span>
               <span className="px-1.5 py-0.5 rounded-full bg-violet-500/20 text-cyan-300 border border-violet-500/30 text-[10px] font-bold tracking-widest uppercase">
-                v3.0.1
+                v3.1.0
               </span>
             </div>
           </div>
@@ -64,6 +66,8 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
             <span>
               {!isLive
                 ? "Conectando..."
+                : isLocal
+                ? "Motor Local • 0 Bloq."
                 : ytReady
                 ? "Motor Activo • YT OK"
                 : "Sin cookies YT"}

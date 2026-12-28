@@ -64,6 +64,29 @@ export function getCustomApiUrl(): string {
   return "";
 }
 
+export const LOCAL_ENGINE_URL = "http://127.0.0.1:8000";
+export const CLOUD_ENGINE_URL = "https://vvideosdownloaderpro-1.onrender.com";
+
+export function isUsingLocalEngine(): boolean {
+  const base = getApiBaseUrl();
+  return base.includes("127.0.0.1") || base.includes("localhost");
+}
+
+export async function probeLocalEngine(timeoutMs = 1500): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const res = await fetch(`${LOCAL_ENGINE_URL}/api/health`, {
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export function getApiUrl(endpoint: string): string {
   const base = getApiBaseUrl();
   const cleanEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;

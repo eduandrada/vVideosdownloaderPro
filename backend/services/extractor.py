@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import yt_dlp
 
-from config import COOKIES_FILE, TEMP_DIR, USER_AGENTS, USER_AGENT_FILE, get_ffmpeg_path, is_safe_public_url
+from config import COOKIES_FILE, TEMP_DIR, USER_AGENTS, USER_AGENT_FILE, detect_js_runtimes, get_ffmpeg_path, is_safe_public_url
 from services.session_checker import inspect_cookies_file
 from services.url_sanitizer import extract_cache_key, sanitize_media_url
 
@@ -255,15 +255,10 @@ class MediaExtractor:
             },
         }
         # Only pin YouTube player_client when explicitly requested;
-        # skip translated_subs to keep metadata extraction fast on Render.
+        # when None, let yt-dlp 2026 use its native default clients (visionos/web + EJS JS runtime).
         if youtube_clients is not None:
             extractor_args["youtube"] = {
                 "player_client": youtube_clients,
-                "skip": ["translated_subs"],
-            }
-        elif not has_cookies:
-            extractor_args["youtube"] = {
-                "player_client": ["android_vr", "ios", "mweb"],
                 "skip": ["translated_subs"],
             }
         else:
@@ -296,6 +291,11 @@ class MediaExtractor:
 
         if has_cookies:
             opts["cookiefile"] = str(COOKIES_FILE)
+
+        js_runtimes = detect_js_runtimes()
+        if js_runtimes:
+            opts["js_runtimes"] = js_runtimes
+            opts["remote_components"] = ["ejs:github"]
 
         proxy = self._get_random_proxy()
         if proxy:
@@ -426,13 +426,16 @@ class MediaExtractor:
             if is_yt:
                 if cookie_report["loaded"] and cookie_report["youtube_session_detected"]:
                     return [
-                        (cand_list[0], True, False, ["tv", "mweb"], True, 10.0),
-                        (cand_list[0], False, False, ["web_safari", "web_creator", "web"], True, 9.0),
-                        (cand_list[0], False, False, ["android_vr", "ios"], False, 7.0),
+                        # Attempt 1: Native yt-dlp 2026 default (visionos/web/tv + EJS JS runtime) with cookies
+                        (cand_list[0], True, False, None, True, 11.0),
+                        # Attempt 2: TV / Safari / mweb fallback with cookies
+                        (cand_list[0], False, False, ["tv", "web_safari", "mweb"], True, 9.0),
+                        # Attempt 3: Cookie-free mobile/VR fallback for public videos
+                        (cand_list[0], False, False, ["visionos", "android_vr", "ios"], False, 8.0),
                     ]
                 return [
-                    (cand_list[0], True, False, ["android_vr", "ios", "mweb"], False, 10.0),
-                    (cand_list[0], False, False, ["tv", "web_safari"], False, 9.0),
+                    (cand_list[0], True, False, None, False, 11.0),
+                    (cand_list[0], False, False, ["visionos", "android_vr", "ios"], False, 9.0),
                 ]
             return [
                 (cand, True, True, None, True, 12.0) for cand in cand_list[:2]
@@ -887,9 +890,9 @@ class MediaExtractor:
             last_err: Optional[Exception] = None
             if is_youtube:
                 attempts: List[Tuple[str, bool, bool, Optional[List[str]], bool]] = [
-                    (candidates[0], True, False, ["tv", "mweb"], True),
-                    (candidates[0], False, False, ["web_safari", "web_creator", "web"], True),
-                    (candidates[0], False, False, ["android_vr", "ios"], False),
+                    (candidates[0], True, False, None, True),
+                    (candidates[0], False, False, ["tv", "web_safari", "mweb"], True),
+                    (candidates[0], False, False, ["visionos", "android_vr", "ios"], False),
                 ]
             else:
                 attempts = [

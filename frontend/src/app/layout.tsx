@@ -22,7 +22,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "vVideosdownloaderPro v3.0.1 - Suite Multimedia Profesional",
+  title: "vVideosdownloaderPro v3.1.0 - Suite Multimedia Profesional",
   description: "Desarrollado por Eduardo Andrada / Catamarca / FastAPI, yt-dlp, FFmpeg & Next.js. Descarga y transcodifica videos 4K, audios en 320kbps y elimina marcas de agua.",
   authors: [{ name: "Eduardo Andrada (Catamarca)", url: "https://github.com/eduandrada/vVideosdownloaderPro" }],
   keywords: [

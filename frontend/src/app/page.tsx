@@ -57,7 +57,7 @@ export default function Home() {
           {/* Badge */}
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.04] border border-white/10 text-xs font-semibold text-cyan-300 mb-4 sm:mb-6 shadow-sm">
             <Sparkles className="w-3.5 h-3.5 text-cyan-400 animate-spin" />
-            <span>vVideosdownloaderPro v3.0.1 • Ultra Fast Engine</span>
+            <span>vVideosdownloaderPro v3.1.0 • Ultra Fast Engine</span>
           </div>
 
           {/* Title */}
@@ -91,8 +91,16 @@ export default function Home() {
               <p className="font-semibold text-red-300">No se pudo procesar el enlace</p>
               <p className="mt-0.5 text-gray-300">{analysisError}</p>
               <p className="mt-2 text-xs text-gray-400">
-                Sugerencia: Si el contenido es privado o una historia de Instagram, abre el menú <strong>Anti-Bloqueos</strong> en la barra superior para cargar tu archivo <code className="text-cyan-300">cookies.txt</code>.
+                Sugerencia: Si YouTube bloquea la IP compartida de Render o el contenido es privado, abre <strong>Anti-Bloqueos</strong> para activar el <strong>Motor Local PC (0 Bloqueos)</strong> o sincronizar <code className="text-cyan-300">cookies.txt</code>.
               </p>
+              <button
+                type="button"
+                onClick={() => setIsSettingsOpen(true)}
+                className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-300 text-xs font-semibold transition active:scale-95"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Abrir Anti-Bloqueos / Motor Local</span>
+              </button>
             </div>
           </div>
         )}

@@ -89,6 +89,36 @@ def get_ffmpeg_path() -> str:
     return "ffmpeg"
 
 
+def detect_js_runtimes() -> dict[str, dict[str, str]]:
+    """Auto-detect installed JS runtimes (Deno, Node.js, QuickJS) for yt-dlp 2026 YouTube EJS."""
+    runtimes: dict[str, dict[str, str]] = {}
+
+    deno_candidates = [
+        BASE_DIR / ".deno" / "bin" / "deno",
+        BASE_DIR / ".deno" / "bin" / "deno.exe",
+        Path.home() / ".deno" / "bin" / "deno",
+        Path.home() / ".deno" / "bin" / "deno.exe",
+    ]
+    deno_path = shutil.which("deno")
+    if not deno_path:
+        for cand in deno_candidates:
+            if cand.exists() and cand.is_file():
+                deno_path = str(cand)
+                break
+    if deno_path:
+        runtimes["deno"] = {"path": deno_path}
+
+    node_path = shutil.which("node")
+    if node_path:
+        runtimes["node"] = {"path": node_path}
+
+    qjs_path = shutil.which("qjs") or shutil.which("quickjs")
+    if qjs_path:
+        runtimes["quickjs"] = {"path": qjs_path}
+
+    return runtimes
+
+
 def bootstrap_cookies_from_env() -> bool:
     """Optionally load cookies from private COOKIES_TXT_B64 env var on cold start (never committed to Git)."""
     b64_val = os.getenv("COOKIES_TXT_B64", "").strip()
