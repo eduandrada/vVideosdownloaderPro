@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import confetti from "canvas-confetti";
 import { MediaMetadata, TaskProgress, DownloadOptions, PlatformInfo } from "@/types/media";
 import { apiFetch, getApiUrl } from "@/lib/api";
+import { sanitizeMediaUrl } from "@/lib/url";
 
 // Client-side quick platform detection regex
 export function detectPlatformClient(url: string): PlatformInfo {
@@ -62,10 +63,14 @@ export function useMediaDownloader() {
     };
   }, []);
 
-  // Analyze URL via Backend
+  // Analyze URL via Backend (always sanitizes tracking/playlist params first)
   const analyzeUrl = useCallback(async (targetUrl?: string) => {
-    const inputUrl = (targetUrl || url).trim();
-    if (!inputUrl) return;
+    const rawInput = (targetUrl || url).trim();
+    if (!rawInput) return;
+    const inputUrl = sanitizeMediaUrl(rawInput);
+    if (inputUrl !== rawInput) {
+      setUrl(inputUrl);
+    }
 
     setIsAnalyzing(true);
     setAnalysisError(null);
@@ -111,12 +116,13 @@ export function useMediaDownloader() {
         const text = await navigator.clipboard.readText();
         const trimmed = text.trim();
         if (trimmed && (trimmed.startsWith("http://") || trimmed.startsWith("https://"))) {
-          setUrl(trimmed);
-          lastClipboardUrlRef.current = trimmed;
-          setAutoPasteNotification(trimmed);
+          const cleanUrl = sanitizeMediaUrl(trimmed);
+          setUrl(cleanUrl);
+          lastClipboardUrlRef.current = cleanUrl;
+          setAutoPasteNotification(cleanUrl);
           setTimeout(() => setAutoPasteNotification(null), 3500);
-          analyzeUrl(trimmed);
-          return trimmed;
+          analyzeUrl(cleanUrl);
+          return cleanUrl;
         }
       }
     } catch {

@@ -29,7 +29,7 @@ app = FastAPI(
         "Motor multimedia de alto rendimiento para descarga, transcodificación FFmpeg "
         "y eliminación de marcas de agua. Desarrollado por Eduardo Andrada / Catamarca."
     ),
-    version="2.6.0",
+    version="2.7.0",
     lifespan=lifespan,
 )
 
@@ -71,7 +71,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 def read_root():
     return {
         "service": "vVideosdownloaderPro v2 Media Engine",
-        "version": "2.6.0",
+        "version": "2.7.0",
         "developer": "Eduardo Andrada / Catamarca",
         "status": "active",
         "docs": "/docs",

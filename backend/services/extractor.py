@@ -2,6 +2,7 @@ import asyncio
 import os
 import random
 import re
+import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
@@ -10,6 +11,13 @@ import httpx
 import yt_dlp
 
 from config import COOKIES_FILE, TEMP_DIR, USER_AGENTS, USER_AGENT_FILE, get_ffmpeg_path, is_safe_public_url
+from services.session_checker import inspect_cookies_file
+from services.url_sanitizer import extract_cache_key, sanitize_media_url
+
+# Lightweight in-memory metadata cache (TTL 5 minutes, bounded size)
+_METADATA_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_CACHE_TTL_SECONDS = 300
+_CACHE_MAX_ENTRIES = 128
 
 # Regex definitions for major platforms
 PLATFORM_PATTERNS = {
@@ -200,6 +208,7 @@ class MediaExtractor:
         opts: Dict[str, Any] = {
             "quiet": True,
             "no_warnings": True,
+            "cachedir": False,
             "user_agent": user_agent,
             "http_headers": {
                 **DEFAULT_BROWSER_HEADERS,
@@ -207,9 +216,9 @@ class MediaExtractor:
             },
             "nocheckcertificate": os.getenv("YTDLP_NO_CHECK_CERT", "0") == "1",
             "noplaylist": True,
-            "socket_timeout": 25,
-            "retries": 3,
-            "fragment_retries": 3,
+            "socket_timeout": 15,
+            "retries": 2,
+            "fragment_retries": 2,
             "concurrent_fragment_downloads": 4,
             "geo_bypass": True,
             "ffmpeg_location": get_ffmpeg_path(),
@@ -328,11 +337,23 @@ class MediaExtractor:
         except Exception:
             return None
 
-    async def analyze_url(self, url: str) -> Dict[str, Any]:
-        """Extract metadata without downloading the media, grouped by formats."""
-        platform_info = detect_platform(url)
-        resolved_url = await self.resolve_url(url)
-        candidates = _build_candidate_urls(resolved_url, url)
+    async def analyze_url(self, url: str, bypass_cache: bool = False) -> Dict[str, Any]:
+        """Extract metadata without downloading, using URL sanitization, TTL cache and anti-bot fallbacks."""
+        clean_url = sanitize_media_url(url)
+        cache_key = extract_cache_key(clean_url)
+        now = time.time()
+
+        if not bypass_cache and cache_key in _METADATA_CACHE:
+            ts, cached_data = _METADATA_CACHE[cache_key]
+            if now - ts < _CACHE_TTL_SECONDS:
+                print(f"[extractor] CACHE HIT key={cache_key}")
+                return cached_data
+            _METADATA_CACHE.pop(cache_key, None)
+
+        platform_info = detect_platform(clean_url)
+        resolved_url = await self.resolve_url(clean_url)
+        candidates = _build_candidate_urls(resolved_url, clean_url)
+        cookie_report = inspect_cookies_file(COOKIES_FILE)
 
         def _build_attempts(cand_list: List[str], is_yt: bool) -> List[Tuple[str, bool, bool, Optional[List[str]], bool]]:
             if is_yt:
@@ -356,7 +377,10 @@ class MediaExtractor:
 
         def _extract() -> Dict[str, Any]:
             cookie_bytes = COOKIES_FILE.stat().st_size if COOKIES_FILE.exists() else 0
-            print(f"[extractor] analyze url={resolved_url} | cookies_bytes={cookie_bytes} | platform={platform_info['id']}")
+            print(
+                f"[extractor] analyze url={resolved_url} | cookies_bytes={cookie_bytes} "
+                f"yt_auth={cookie_report['youtube_session_detected']} | platform={platform_info['id']}"
+            )
             last_err: Optional[Exception] = None
             for idx, (cand_url, desktop_ua, use_imp, yt_clients, use_cookies) in enumerate(
                 _build_attempts(candidates, is_youtube), start=1
@@ -381,20 +405,29 @@ class MediaExtractor:
                 raise last_err
             raise RuntimeError("No se obtuvo información multimedia del enlace.")
 
-        loop = asyncio.get_running_loop()
         try:
-            info = await loop.run_in_executor(None, _extract)
+            info = await asyncio.to_thread(_extract)
         except Exception as e:
             msg = str(e)
             if "Private video" in msg:
                 raise ValueError(
                     "Este video o publicación es privado o no está disponible públicamente. "
-                    "Si tienes acceso, puedes cargar tu archivo cookies.txt en el menú Anti-Bloqueos."
+                    "Si tienes acceso, sincroniza tus cookies en el menú Anti-Bloqueos."
                 )
             if "Sign in to confirm" in msg or "bot" in msg.lower():
+                if cookie_report["loaded"] and cookie_report["youtube_session_detected"]:
+                    raise ValueError(
+                        "Bloqueo de IP del datacenter (Render) o cookies expiradas: YouTube rechazó "
+                        "la sesión desde este servidor. Pulsa 'Probar Cookies' o re-sincroniza desde el plugin."
+                    )
+                if cookie_report["loaded"] and not cookie_report["youtube_session_detected"]:
+                    raise ValueError(
+                        "Cookies inválidas o sin sesión de YouTube (faltan SID/SAPISID/__Secure-3PSID). "
+                        "Inicia sesión en YouTube y re-sincroniza desde el plugin."
+                    )
                 raise ValueError(
                     "La plataforma requiere verificación anti-bot o inicio de sesión. "
-                    "Carga tu archivo cookies.txt en el menú Anti-Bloqueos de la barra superior."
+                    "Carga tu archivo cookies.txt en el menú Anti-Bloqueos o usa el plugin."
                 )
             if "403" in msg or "Forbidden" in msg:
                 raise ValueError(
@@ -584,7 +617,7 @@ class MediaExtractor:
         else:
             suggested_mode = "video"
 
-        return {
+        payload = {
             "canonical_url": canonical_url,
             "title": title,
             "uploader": uploader,
@@ -601,6 +634,12 @@ class MediaExtractor:
             "preview": preview,
             "suggested_mode": suggested_mode,
         }
+
+        if len(_METADATA_CACHE) >= _CACHE_MAX_ENTRIES:
+            oldest_key = min(_METADATA_CACHE, key=lambda k: _METADATA_CACHE[k][0])
+            _METADATA_CACHE.pop(oldest_key, None)
+        _METADATA_CACHE[cache_key] = (time.time(), payload)
+        return payload
 
     def _format_duration(self, seconds: int) -> str:
         if not seconds:
@@ -620,8 +659,9 @@ class MediaExtractor:
     ) -> Tuple[Path, Dict[str, Any]]:
         """Download requested stream (always merging audio for video) with multi-candidate retries."""
         loop = asyncio.get_running_loop()
-        resolved_url = await self.resolve_url(url)
-        candidates = _build_candidate_urls(resolved_url, url)
+        clean_url = sanitize_media_url(url)
+        resolved_url = await self.resolve_url(clean_url)
+        candidates = _build_candidate_urls(resolved_url, clean_url)
         out_template = str(TEMP_DIR / "%(id)s.%(ext)s")
 
         def hook(d):

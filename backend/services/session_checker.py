@@ -7,7 +7,16 @@ PLATFORM_AUTH_COOKIES: Dict[str, Dict[str, Any]] = {
     "youtube": {
         "label": "YouTube",
         "domains": ("youtube.com", ".youtube.com", "google.com", ".google.com"),
-        "auth_names": ("LOGIN_INFO", "SAPISID", "__Secure-1PSID", "__Secure-3PSID", "SID"),
+        "auth_names": (
+            "SID",
+            "HSID",
+            "SSID",
+            "APISID",
+            "SAPISID",
+            "__Secure-1PSID",
+            "__Secure-3PSID",
+            "LOGIN_INFO",
+        ),
     },
     "instagram": {
         "label": "Instagram",
@@ -31,16 +40,23 @@ PLATFORM_AUTH_COOKIES: Dict[str, Dict[str, Any]] = {
     },
 }
 
+_VALID_HEADERS = ("# Netscape HTTP Cookie File", "# HTTP Cookie File")
+
 
 def inspect_cookies_file(cookies_path: Path) -> Dict[str, Any]:
-    """Validate a Netscape cookies.txt file and report per-platform session status."""
+    """Strictly validate a Netscape cookies.txt file and report per-platform session status."""
     now = time.time()
     result: Dict[str, Any] = {
+        "status": "missing",
         "loaded": False,
         "valid_format": False,
+        "has_netscape_header": False,
         "total_cookies": 0,
         "active_cookies": 0,
         "expired_cookies": 0,
+        "file_size_bytes": 0,
+        "youtube_session_detected": False,
+        "platforms_detected": [],
         "platforms": {},
         "authenticated_platforms": [],
     }
@@ -54,16 +70,26 @@ def inspect_cookies_file(cookies_path: Path) -> Dict[str, Any]:
             "matched_auth_names": [],
         }
 
-    if not cookies_path.exists() or cookies_path.stat().st_size == 0:
+    if not cookies_path.exists():
+        return result
+
+    size = cookies_path.stat().st_size
+    result["file_size_bytes"] = size
+    if size == 0:
+        result["status"] = "empty"
         return result
 
     result["loaded"] = True
     try:
         raw_text = cookies_path.read_text(encoding="utf-8", errors="ignore")
     except Exception:
+        result["status"] = "unreadable"
         return result
 
     lines = raw_text.splitlines()
+    has_header = any(line.strip().startswith(h) for line in lines[:5] for h in _VALID_HEADERS)
+    result["has_netscape_header"] = has_header
+
     found_auth_active: Dict[str, set[str]] = {k: set() for k in PLATFORM_AUTH_COOKIES}
     found_auth_expired: Dict[str, set[str]] = {k: set() for k in PLATFORM_AUTH_COOKIES}
 
@@ -83,18 +109,17 @@ def inspect_cookies_file(cookies_path: Path) -> Dict[str, Any]:
         domain = parts[0].strip().lower()
         expiry_raw = parts[4].strip()
         name = parts[5].strip()
-        if not domain or not name:
+        value = parts[6].strip()
+        if not domain or not name or not value:
             continue
 
-        result["valid_format"] = True
         result["total_cookies"] += 1
 
         try:
-            expiry = int(expiry_raw)
+            expiry = int(float(expiry_raw))
         except ValueError:
             expiry = 0
 
-        # expiry == 0 indicates a session cookie (treated as active until browser closes).
         is_expired = expiry > 0 and expiry < now
         if is_expired:
             result["expired_cookies"] += 1
@@ -110,19 +135,35 @@ def inspect_cookies_file(cookies_path: Path) -> Dict[str, Any]:
                     else:
                         found_auth_active[key].add(name)
 
+    result["valid_format"] = has_header and result["total_cookies"] > 0
+
     authenticated: List[str] = []
+    platforms_detected: List[str] = []
     for key, spec in PLATFORM_AUTH_COOKIES.items():
         active_names = sorted(found_auth_active[key])
         expired_names = sorted(found_auth_expired[key])
         is_auth = len(active_names) > 0
-        # Require both c_user & xs for Facebook if present, or at least one active session cookie.
         if key == "facebook" and active_names:
-            is_auth = ("c_user" in active_names and "xs" in active_names)
+            is_auth = "c_user" in active_names and "xs" in active_names
         result["platforms"][key]["authenticated"] = is_auth
-        result["platforms"][key]["expired"] = (not is_auth and len(expired_names) > 0)
+        result["platforms"][key]["expired"] = not is_auth and len(expired_names) > 0
         result["platforms"][key]["matched_auth_names"] = active_names
+        if result["platforms"][key]["has_cookies"]:
+            platforms_detected.append(key)
         if is_auth:
             authenticated.append(key)
 
+    result["platforms_detected"] = platforms_detected
     result["authenticated_platforms"] = authenticated
+    result["youtube_session_detected"] = "youtube" in authenticated
+
+    if not result["valid_format"]:
+        result["status"] = "invalid_format"
+    elif authenticated:
+        result["status"] = "ok"
+    elif result["expired_cookies"] > 0 and result["active_cookies"] == 0:
+        result["status"] = "expired"
+    else:
+        result["status"] = "no_session"
+
     return result

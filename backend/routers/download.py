@@ -18,6 +18,7 @@ from services.converter import converter, sanitize_filename
 from services.extractor import extractor
 from services.session_checker import inspect_cookies_file
 from services.task_manager import task_manager
+from services.url_sanitizer import sanitize_media_url
 
 router = APIRouter(prefix="/api", tags=["Media Downloader"])
 
@@ -71,12 +72,51 @@ class WatermarkInpaintRequest(BaseModel):
     subvideo_length: Optional[int] = 40
 
 
-def _validate_url_or_400(url: str) -> None:
-    if not is_safe_public_url(url):
+def _validate_url_or_400(url: str) -> str:
+    clean = sanitize_media_url(url)
+    if not is_safe_public_url(clean):
         raise HTTPException(
             status_code=400,
             detail="URL inválida o no permitida. Ingresa un enlace público http(s).",
         )
+    return clean
+
+
+def _save_and_verify_cookies(raw_text: str, user_agent: Optional[str] = None) -> tuple[int, dict]:
+    """Normalize, persist with safe permissions, and validate Netscape cookies.txt."""
+    normalized = (raw_text or "").replace("\r\n", "\n").replace("\r", "\n")
+    if not normalized.strip():
+        raise HTTPException(status_code=400, detail="El archivo cookies.txt está vacío.")
+    encoded = normalized.encode("utf-8")
+    if len(encoded) > MAX_COOKIES_SIZE_BYTES:
+        raise HTTPException(status_code=413, detail="El archivo excede el tamaño máximo permitido (2 MB).")
+    if "# Netscape HTTP Cookie File" not in normalized and "# HTTP Cookie File" not in normalized:
+        raise HTTPException(
+            status_code=400,
+            detail="Falta la cabecera obligatoria '# Netscape HTTP Cookie File' o '# HTTP Cookie File'.",
+        )
+
+    COOKIES_FILE.write_text(normalized, encoding="utf-8", newline="\n")
+    try:
+        os.chmod(COOKIES_FILE, 0o600)
+    except Exception:
+        pass
+
+    if user_agent and user_agent.strip():
+        clean_ua = user_agent.replace("\r", "").replace("\n", "").strip()[:512]
+        USER_AGENT_FILE.write_text(clean_ua, encoding="utf-8", newline="\n")
+
+    bytes_written = COOKIES_FILE.stat().st_size
+    session_status = inspect_cookies_file(COOKIES_FILE)
+    print(
+        f"[cookies] Guardado {COOKIES_FILE} ({bytes_written} bytes) | "
+        f"status={session_status['status']} valid={session_status['valid_format']} | "
+        f"total={session_status['total_cookies']} activas={session_status['active_cookies']} "
+        f"expiradas={session_status['expired_cookies']} | "
+        f"yt_session={session_status['youtube_session_detected']} | "
+        f"plataformas={session_status['authenticated_platforms']}"
+    )
+    return bytes_written, session_status
 
 
 def _make_download_progress_cb(task_id: str, start_pct: float, span_pct: float):
@@ -108,9 +148,9 @@ def _make_transcode_progress_cb(task_id: str, start_pct: float, span_pct: float)
 @router.post("/analyze")
 async def analyze_url(payload: AnalyzeRequest):
     """Analyze URL and return video/audio/image formats, preview and metadata without downloading."""
-    _validate_url_or_400(payload.url)
+    clean_url = _validate_url_or_400(payload.url)
     try:
-        data = await extractor.analyze_url(payload.url)
+        data = await extractor.analyze_url(clean_url)
         return {"success": True, "data": data}
     except ValueError as ve:
         raise HTTPException(status_code=422, detail=str(ve))
@@ -219,7 +259,7 @@ async def process_media_pipeline(task_id: str, req: DownloadRequest):
 @router.post("/download")
 async def enqueue_download(req: DownloadRequest, background_tasks: BackgroundTasks):
     """Enqueue media processing job and return task_id for SSE tracking."""
-    _validate_url_or_400(req.url)
+    req.url = _validate_url_or_400(req.url)
     task_id = str(uuid.uuid4())
     await task_manager.create_task(task_id, req.model_dump())
     background_tasks.add_task(process_media_pipeline, task_id, req)
@@ -328,23 +368,12 @@ async def upload_cookies(
 
     try:
         content = await file.read()
-        if not content:
-            raise HTTPException(status_code=400, detail="El archivo cookies.txt está vacío.")
-        if len(content) > MAX_COOKIES_SIZE_BYTES:
-            raise HTTPException(status_code=413, detail="El archivo excede el tamaño máximo permitido (2 MB).")
-
-        preview = content[:4096].decode("utf-8", errors="ignore")
-        if "Netscape" not in preview and "\t" not in preview:
-            raise HTTPException(
-                status_code=400,
-                detail="El archivo no parece estar en formato Netscape Cookie File válido.",
-            )
-
-        COOKIES_FILE.write_bytes(content)
-        session_status = inspect_cookies_file(COOKIES_FILE)
+        raw_text = content.decode("utf-8", errors="ignore")
+        bytes_written, session_status = _save_and_verify_cookies(raw_text)
         return {
             "success": True,
             "message": "Archivo cookies.txt cargado y verificado con éxito.",
+            "bytes_written": bytes_written,
             "session": session_status,
         }
     except HTTPException:
@@ -369,30 +398,10 @@ async def sync_cookies_json(
     if required_token and x_admin_token != required_token:
         raise HTTPException(status_code=403, detail="Token de administración inválido.")
 
-    raw = (payload.netscape_cookies or "").replace("\r\n", "\n").replace("\r", "\n")
-    if not raw.strip():
-        raise HTTPException(status_code=400, detail="El contenido de cookies está vacío.")
-    if len(raw.encode("utf-8")) > MAX_COOKIES_SIZE_BYTES:
-        raise HTTPException(status_code=413, detail="Las cookies exceden el tamaño máximo permitido (2 MB).")
-    if "# Netscape HTTP Cookie File" not in raw:
-        raise HTTPException(
-            status_code=400,
-            detail="Falta la cabecera obligatoria '# Netscape HTTP Cookie File'.",
-        )
-
     try:
-        COOKIES_FILE.write_text(raw, encoding="utf-8", newline="\n")
-        if payload.user_agent and payload.user_agent.strip():
-            clean_ua = payload.user_agent.replace("\r", "").replace("\n", "").strip()[:512]
-            USER_AGENT_FILE.write_text(clean_ua, encoding="utf-8", newline="\n")
-
-        bytes_written = COOKIES_FILE.stat().st_size
-        session_status = inspect_cookies_file(COOKIES_FILE)
-        print(
-            f"[cookies/sync] Guardado {COOKIES_FILE.name} ({bytes_written} bytes) | "
-            f"activas={session_status['active_cookies']} "
-            f"expiradas={session_status['expired_cookies']} | "
-            f"plataformas={session_status['authenticated_platforms']}"
+        bytes_written, session_status = _save_and_verify_cookies(
+            payload.netscape_cookies,
+            user_agent=payload.user_agent,
         )
         return {
             "success": True,
@@ -404,6 +413,44 @@ async def sync_cookies_json(
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"No se pudo guardar cookies.txt: {e}")
+
+
+@router.post("/cookies/test")
+async def test_cookies_endpoint():
+    """Run a fast live diagnostic check of the saved cookies.txt against YouTube."""
+    session = inspect_cookies_file(COOKIES_FILE)
+    if not session["loaded"] or not session["valid_format"]:
+        return {
+            "success": False,
+            "status": "no_cookies",
+            "message": "No hay un cookies.txt válido cargado en el servidor.",
+            "session": session,
+        }
+
+    test_url = "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+    try:
+        data = await extractor.analyze_url(test_url, bypass_cache=True)
+        return {
+            "success": True,
+            "status": "ok",
+            "message": f"Cookies operativas: extracción verificada ('{data.get('title', 'OK')}').",
+            "session": session,
+        }
+    except Exception as e:
+        msg = str(e)
+        lower = msg.lower()
+        if "datacenter" in lower or "ip" in lower or "bot" in lower:
+            status = "datacenter_blocked"
+        elif "expirad" in lower or "sign in" in lower or "iniciar sesión" in lower:
+            status = "cookies_expired"
+        else:
+            status = "error"
+        return {
+            "success": False,
+            "status": status,
+            "message": msg[:300],
+            "session": session,
+        }
 
 
 @router.get("/cookies/status")
@@ -638,7 +685,7 @@ async def health_check():
     session = inspect_cookies_file(COOKIES_FILE)
     return {
         "status": "online",
-        "version": "2.6.0",
+        "version": "2.7.0",
         "yt_dlp_version": yt_dlp.version.__version__,
         "ffmpeg": get_ffmpeg_path(),
         "cookies_loaded": session["loaded"] and session["valid_format"],

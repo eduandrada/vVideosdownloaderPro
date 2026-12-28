@@ -29,11 +29,14 @@ interface PlatformSessionStatus {
 }
 
 interface CookieSessionReport {
+  status?: string;
   loaded: boolean;
   valid_format: boolean;
   total_cookies: number;
   active_cookies: number;
   expired_cookies: number;
+  youtube_session_detected?: boolean;
+  platforms_detected?: string[];
   platforms: Record<string, PlatformSessionStatus>;
   authenticated_platforms: string[];
 }
@@ -52,6 +55,8 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [sessionReport, setSessionReport] = useState<CookieSessionReport | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [testingCookies, setTestingCookies] = useState(false);
+  const [testResult, setTestResult] = useState<{ success: boolean; status: string; message: string } | null>(null);
   const [apiUrlInput, setApiUrlInput] = useState<string>("");
   const [saveUrlSuccess, setSaveUrlSuccess] = useState(false);
   const [prevOpen, setPrevOpen] = useState(isOpen);
@@ -91,6 +96,24 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     setSaveUrlSuccess(true);
     setTimeout(() => setSaveUrlSuccess(false), 2500);
     checkHealth();
+  };
+
+  const handleTestCookies = async () => {
+    setTestingCookies(true);
+    setTestResult(null);
+    try {
+      const data = await apiFetch<{ success: boolean; status: string; message: string; session?: CookieSessionReport }>(
+        "/api/cookies/test",
+        { method: "POST", timeoutMs: 25000 }
+      );
+      setTestResult({ success: data.success, status: data.status, message: data.message });
+      if (data.session) setSessionReport(data.session);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "No se pudo probar las cookies.";
+      setTestResult({ success: false, status: "error", message: msg });
+    } finally {
+      setTestingCookies(false);
+    }
   };
 
   if (!isOpen) return null;
@@ -234,24 +257,54 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               </span>
 
               {sessionReport && sessionReport.loaded && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
-                  {Object.entries(sessionReport.platforms).map(([key, info]) => (
+                <div className="space-y-2 pt-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {Object.entries(sessionReport.platforms).map(([key, info]) => (
+                      <div
+                        key={key}
+                        className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium flex items-center justify-between gap-1 ${
+                          info.authenticated
+                            ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                            : info.expired
+                            ? "bg-red-500/10 border-red-500/30 text-red-300"
+                            : "bg-white/[0.03] border-white/10 text-gray-400"
+                        }`}
+                      >
+                        <span className="truncate">{info.label}</span>
+                        <span>
+                          {info.authenticated ? "OK" : info.expired ? "Expirada" : "Sin sesión"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] text-gray-400">
+                      Formato Netscape: <strong className={sessionReport.valid_format ? "text-emerald-300" : "text-red-300"}>{sessionReport.valid_format ? "Válido" : "Inválido"}</strong>
+                      {" • "}YouTube: <strong className={sessionReport.youtube_session_detected ? "text-emerald-300" : "text-amber-300"}>{sessionReport.youtube_session_detected ? "Sesión OK" : "Sin sesión"}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={testingCookies}
+                      onClick={handleTestCookies}
+                      className="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-300 text-[11px] font-semibold transition active:scale-95 disabled:opacity-50"
+                    >
+                      {testingCookies ? "Probando..." : "Probar Cookies"}
+                    </button>
+                  </div>
+
+                  {testResult && (
                     <div
-                      key={key}
-                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium flex items-center justify-between gap-1 ${
-                        info.authenticated
-                          ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                          : info.expired
-                          ? "bg-red-500/10 border-red-500/30 text-red-300"
-                          : "bg-white/[0.03] border-white/10 text-gray-400"
+                      className={`p-2.5 rounded-xl border text-[11px] leading-relaxed ${
+                        testResult.success
+                          ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-200"
+                          : "bg-red-500/10 border-red-500/30 text-red-200"
                       }`}
                     >
-                      <span className="truncate">{info.label}</span>
-                      <span>
-                        {info.authenticated ? "OK" : info.expired ? "Expirada" : "Sin sesión"}
-                      </span>
+                      <strong>{testResult.success ? "Verificación OK:" : `Aviso (${testResult.status}):`}</strong>{" "}
+                      {testResult.message}
                     </div>
-                  ))}
+                  )}
                 </div>
               )}
             </div>

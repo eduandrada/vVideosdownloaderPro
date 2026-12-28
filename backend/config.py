@@ -8,7 +8,9 @@ from urllib.parse import urlparse
 BASE_DIR = Path(__file__).resolve().parent
 TEMP_DIR = BASE_DIR / "temp"
 TEMP_DIR.mkdir(parents=True, exist_ok=True)
-COOKIES_FILE = BASE_DIR / "cookies.txt"
+_cookies_env = os.getenv("COOKIES_PATH", "").strip()
+COOKIES_FILE = Path(_cookies_env) if _cookies_env else BASE_DIR / "cookies.txt"
+COOKIES_FILE.parent.mkdir(parents=True, exist_ok=True)
 USER_AGENT_FILE = BASE_DIR / "cookies_ua.txt"
 
 # TTL for temporary files (in seconds) - 15 minutes default

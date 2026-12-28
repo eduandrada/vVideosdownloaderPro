@@ -19,6 +19,7 @@ import {
   PinterestIcon 
 } from "@/components/BrandIcons";
 import { PlatformInfo } from "@/types/media";
+import { sanitizeMediaUrl } from "@/lib/url";
 
 interface HeroInputProps {
   url: string;
@@ -51,9 +52,7 @@ export function HeroInput({
     const text = e.clipboardData.getData("text").trim();
     if (text && (text.startsWith("http://") || text.startsWith("https://"))) {
       e.preventDefault();
-      // Guard against accidentally concatenated URLs
-      const firstUrlMatch = text.match(/https?:\/\/[^\s]+?(?=https?:\/\/|$)/);
-      const cleanUrl = firstUrlMatch ? firstUrlMatch[0] : text;
+      const cleanUrl = sanitizeMediaUrl(text);
       setUrl(cleanUrl);
       onAnalyze(cleanUrl);
     }
