@@ -10,11 +10,15 @@ interface NavbarProps {
 
 export function Navbar({ onOpenSettings }: NavbarProps) {
   const [isLive, setIsLive] = useState(false);
+  const [ytReady, setYtReady] = useState<boolean | null>(null);
 
   useEffect(() => {
     const checkHealth = () => {
-      apiFetch<{ status: string }>("/api/health", { timeoutMs: 10000 })
-        .then((d) => setIsLive(d.status === "online"))
+      apiFetch<{ status: string; authenticated_platforms?: string[] }>("/api/health", { timeoutMs: 10000 })
+        .then((d) => {
+          setIsLive(d.status === "online");
+          setYtReady(Boolean(d.authenticated_platforms?.includes("youtube")));
+        })
         .catch(() => {
           // Keep current state on single transient timeout during heavy transcoding
         });
@@ -48,8 +52,22 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
         <div className="flex items-center gap-2 sm:gap-3">
           {/* Status Badge */}
           <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/[0.03] border border-white/5 text-xs text-gray-300">
-            <span className={`w-2 h-2 rounded-full ${isLive ? "bg-emerald-400 animate-pulse shadow-sm shadow-emerald-400" : "bg-amber-400"}`} />
-            <span>{isLive ? "Motor Activo" : "Conectando..."}</span>
+            <span
+              className={`w-2 h-2 rounded-full ${
+                !isLive
+                  ? "bg-amber-400"
+                  : ytReady
+                  ? "bg-emerald-400 animate-pulse shadow-sm shadow-emerald-400"
+                  : "bg-amber-400"
+              }`}
+            />
+            <span>
+              {!isLive
+                ? "Conectando..."
+                : ytReady
+                ? "Motor Activo • YT OK"
+                : "Sin cookies YT"}
+            </span>
           </div>
 
           {/* Engine Settings / Cookies Modal */}

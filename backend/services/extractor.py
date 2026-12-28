@@ -358,14 +358,14 @@ class MediaExtractor:
         def _build_attempts(cand_list: List[str], is_yt: bool) -> List[Tuple[str, bool, bool, Optional[List[str]], bool]]:
             if is_yt:
                 return [
-                    # 1. Default yt-dlp auto client with cookies (fixes "No player URL available")
+                    # 1. Default yt-dlp auto client with cookies (if loaded & valid)
                     (cand_list[0], True, True, None, True),
-                    # 2. Web / TV clients with cookies
-                    (cand_list[0], True, True, ["tv", "web_safari", "web"], True),
-                    # 3. Web embedded client with cookies
-                    (cand_list[0], True, False, ["web_embedded", "web"], True),
-                    # 4. Fallback without cookies (in case cookies are stale/rejected)
-                    (cand_list[0], True, True, ["android_vr", "ios", "mweb", "web"], False),
+                    # 2. web_creator / mweb with cookies + rotated UA
+                    (cand_list[0], False, False, ["web_creator", "mweb"], True),
+                    # 3. tv / web_safari with cookies
+                    (cand_list[0], True, False, ["tv", "web_safari", "web"], True),
+                    # 4. Fallback without cookies (android / ios) in case cookies are stale
+                    (cand_list[0], False, True, ["android", "ios"], False),
                 ]
             return [
                 (cand, True, True, None, True) for cand in cand_list
@@ -406,7 +406,12 @@ class MediaExtractor:
             raise RuntimeError("No se obtuvo información multimedia del enlace.")
 
         try:
-            info = await asyncio.to_thread(_extract)
+            info = await asyncio.wait_for(asyncio.to_thread(_extract), timeout=28.0)
+        except asyncio.TimeoutError:
+            raise ValueError(
+                "Tiempo de espera agotado (28s) al consultar el video. "
+                "La plataforma puede estar limitando la IP de Render o las cookies expiraron."
+            )
         except Exception as e:
             msg = str(e)
             if "Private video" in msg:
@@ -710,16 +715,16 @@ class MediaExtractor:
                 "best[ext=mp4]/best"
             )
 
-        is_youtube = detect_platform(url)["id"] == "youtube"
+        is_youtube = detect_platform(clean_url)["id"] == "youtube"
 
         def _run_dl() -> Tuple[Path, Dict[str, Any]]:
             last_err: Optional[Exception] = None
             if is_youtube:
                 attempts: List[Tuple[str, bool, bool, Optional[List[str]], bool]] = [
                     (candidates[0], True, True, None, True),
-                    (candidates[0], True, True, ["tv", "web_safari", "web"], True),
-                    (candidates[0], True, False, ["web_embedded", "web"], True),
-                    (candidates[0], True, True, ["android_vr", "ios", "mweb", "web"], False),
+                    (candidates[0], False, False, ["web_creator", "mweb"], True),
+                    (candidates[0], True, False, ["tv", "web_safari", "web"], True),
+                    (candidates[0], False, True, ["android", "ios"], False),
                 ]
             else:
                 attempts = [

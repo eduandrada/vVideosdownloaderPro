@@ -10,7 +10,7 @@ from typing import Optional
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, File, Header, HTTPException, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from config import COOKIES_FILE, MAX_COOKIES_SIZE_BYTES, USER_AGENT_FILE, get_ffmpeg_path, is_safe_public_url
@@ -145,17 +145,48 @@ def _make_transcode_progress_cb(task_id: str, start_pct: float, span_pct: float)
     return tc_progress
 
 
+def _classify_extraction_error(msg: str) -> str:
+    lower = (msg or "").lower()
+    if "tiempo de espera" in lower or "timeout" in lower:
+        return "timeout"
+    if "bloqueo de ip" in lower or "datacenter" in lower:
+        return "datacenter_blocked"
+    if "cookies inválidas" in lower or "expirad" in lower or "sin sesión" in lower:
+        return "cookies_expired"
+    if "carga tu archivo cookies" in lower:
+        return "cookies_missing"
+    if "privado" in lower or "no está disponible" in lower or "404" in lower:
+        return "unavailable"
+    return "extraction_error"
+
+
 @router.post("/analyze")
+@router.post("/extract")
 async def analyze_url(payload: AnalyzeRequest):
-    """Analyze URL and return video/audio/image formats, preview and metadata without downloading."""
+    """Analyze/extract URL metadata without downloading, returning structured errors on failure."""
     clean_url = _validate_url_or_400(payload.url)
     try:
         data = await extractor.analyze_url(clean_url)
         return {"success": True, "data": data}
     except ValueError as ve:
-        raise HTTPException(status_code=422, detail=str(ve))
+        msg = str(ve)
+        return JSONResponse(
+            status_code=422,
+            content={
+                "success": False,
+                "error_code": _classify_extraction_error(msg),
+                "detail": msg,
+            },
+        )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Fallo en la extracción: {str(e)}")
+        return JSONResponse(
+            status_code=500,
+            content={
+                "success": False,
+                "error_code": "internal_error",
+                "detail": f"Fallo en la extracción: {str(e)}",
+            },
+        )
 
 
 async def process_media_pipeline(task_id: str, req: DownloadRequest):
@@ -685,7 +716,7 @@ async def health_check():
     session = inspect_cookies_file(COOKIES_FILE)
     return {
         "status": "online",
-        "version": "2.7.0",
+        "version": "2.8.0",
         "yt_dlp_version": yt_dlp.version.__version__,
         "ffmpeg": get_ffmpeg_path(),
         "cookies_loaded": session["loaded"] and session["valid_format"],

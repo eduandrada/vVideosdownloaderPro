@@ -82,7 +82,8 @@ export function useMediaDownloader() {
       const json = await apiFetch<{ success: boolean; data: MediaMetadata }>("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: inputUrl })
+        body: JSON.stringify({ url: inputUrl }),
+        timeoutMs: 35000,
       });
 
       setMetadata(json.data);
@@ -101,9 +102,14 @@ export function useMediaDownloader() {
     const initialUrl = params.get("url")?.trim();
     if (initialUrl && (initialUrl.startsWith("http://") || initialUrl.startsWith("https://"))) {
       autoLoadedQueryRef.current = true;
+      const cleanUrl = sanitizeMediaUrl(initialUrl);
+      // Remove dirty ?url= query parameter from browser address bar
+      try {
+        window.history.replaceState({}, "", window.location.pathname);
+      } catch {}
       const timer = window.setTimeout(() => {
-        setUrl(initialUrl);
-        void analyzeUrl(initialUrl);
+        setUrl(cleanUrl);
+        void analyzeUrl(cleanUrl);
       }, 0);
       return () => window.clearTimeout(timer);
     }
