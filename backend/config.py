@@ -9,6 +9,7 @@ BASE_DIR = Path(__file__).resolve().parent
 TEMP_DIR = BASE_DIR / "temp"
 TEMP_DIR.mkdir(parents=True, exist_ok=True)
 COOKIES_FILE = BASE_DIR / "cookies.txt"
+USER_AGENT_FILE = BASE_DIR / "cookies_ua.txt"
 
 # TTL for temporary files (in seconds) - 15 minutes default
 FILE_TTL_SECONDS = int(os.getenv("FILE_TTL_SECONDS", "900"))

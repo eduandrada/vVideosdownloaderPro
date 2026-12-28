@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import yt_dlp
 
-from config import COOKIES_FILE, TEMP_DIR, USER_AGENTS, get_ffmpeg_path, is_safe_public_url
+from config import COOKIES_FILE, TEMP_DIR, USER_AGENTS, USER_AGENT_FILE, get_ffmpeg_path, is_safe_public_url
 
 # Regex definitions for major platforms
 PLATFORM_PATTERNS = {
@@ -136,8 +136,24 @@ def _build_candidate_urls(primary_url: str, original_url: str) -> List[str]:
             alt = u.replace("m.facebook.com/", "www.facebook.com/")
             if alt not in candidates:
                 candidates.append(alt)
+        elif "music.youtube.com/" in u:
+            alt = u.replace("music.youtube.com/", "www.youtube.com/")
+            if alt not in candidates:
+                candidates.append(alt)
 
     return candidates
+
+
+def _get_synced_user_agent() -> str:
+    """Return the real browser User-Agent synced by the extension, if available."""
+    try:
+        if USER_AGENT_FILE.exists():
+            ua = USER_AGENT_FILE.read_text(encoding="utf-8", errors="ignore").strip()
+            if ua:
+                return ua
+    except Exception:
+        pass
+    return DESKTOP_UA
 
 
 class MediaExtractor:
@@ -159,7 +175,7 @@ class MediaExtractor:
         youtube_clients: Optional[List[str]] = None,
         include_cookies: bool = True,
     ) -> Dict[str, Any]:
-        user_agent = DESKTOP_UA if use_desktop_ua else random.choice(USER_AGENTS)
+        user_agent = _get_synced_user_agent() if use_desktop_ua else random.choice(USER_AGENTS)
         has_cookies = (
             include_cookies
             and COOKIES_FILE.exists()
@@ -339,8 +355,12 @@ class MediaExtractor:
         is_youtube = platform_info["id"] == "youtube"
 
         def _extract() -> Dict[str, Any]:
+            cookie_bytes = COOKIES_FILE.stat().st_size if COOKIES_FILE.exists() else 0
+            print(f"[extractor] analyze url={resolved_url} | cookies_bytes={cookie_bytes} | platform={platform_info['id']}")
             last_err: Optional[Exception] = None
-            for cand_url, desktop_ua, use_imp, yt_clients, use_cookies in _build_attempts(candidates, is_youtube):
+            for idx, (cand_url, desktop_ua, use_imp, yt_clients, use_cookies) in enumerate(
+                _build_attempts(candidates, is_youtube), start=1
+            ):
                 try:
                     ydl_opts = self._get_base_ydl_opts(
                         {"skip_download": True},
@@ -352,8 +372,10 @@ class MediaExtractor:
                     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                         result = ydl.extract_info(cand_url, download=False)
                         if result:
+                            print(f"[extractor] OK attempt#{idx} clients={yt_clients} cookies={use_cookies}")
                             return result
                 except Exception as exc:
+                    print(f"[extractor] FAIL attempt#{idx} clients={yt_clients} cookies={use_cookies}: {str(exc)[:180]}")
                     last_err = exc
             if last_err:
                 raise last_err

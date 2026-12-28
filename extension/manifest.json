@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "vVideosdownloaderPro — Detector de Sesión",
-  "version": "1.2.0",
-  "description": "Detecta en qué plataformas tienes sesión iniciada (YouTube, Instagram, Facebook, TikTok, X), abre el video en vVideosdownloaderPro y sincroniza cookies bajo tu confirmación.",
-  "permissions": ["cookies", "tabs", "storage"],
+  "version": "1.3.0",
+  "description": "Detecta sesiones activas (YouTube, YouTube Music, Instagram, Facebook, TikTok, X), exporta cookies Netscape y sincroniza con el backend bajo confirmación del usuario.",
+  "permissions": ["cookies", "tabs", "activeTab", "scripting", "storage"],
   "host_permissions": [
     "https://*.youtube.com/*",
+    "https://music.youtube.com/*",
     "https://*.google.com/*",
     "https://*.instagram.com/*",
     "https://*.facebook.com/*",
@@ -13,9 +14,12 @@
     "https://*.x.com/*",
     "https://*.twitter.com/*",
     "https://vvideosdownloaderpro-1.onrender.com/*",
-    "http://localhost:8000/*",
-    "http://127.0.0.1:8000/*"
+    "http://localhost:*/*",
+    "http://127.0.0.1:*/*"
   ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "action": {
     "default_popup": "popup.html",
     "default_title": "vVideosdownloaderPro — Sesión y Extracción"

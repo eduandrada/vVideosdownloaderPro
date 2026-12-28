@@ -106,6 +106,19 @@ async function fetchBackendAuthedPlatforms(apiUrl) {
 
 async function buildNetscapeCookiesBlob() {
   const allDomains = [...new Set(PLATFORMS.flatMap((p) => p.domains))];
+  // Prefer background.js service worker for centralized cookie export & logging
+  if (chrome?.runtime?.sendMessage) {
+    const res = await chrome.runtime.sendMessage({
+      type: "EXPORT_COOKIES",
+      domains: allDomains,
+    });
+    if (res?.ok && res.result?.count > 0) {
+      return {
+        blob: new Blob([res.result.netscape], { type: "text/plain" }),
+        count: res.result.count,
+      };
+    }
+  }
   const cookies = await getCookiesForDomains(allDomains);
   if (cookies.length === 0) return null;
   const netscapeText = toNetscapeFormat(cookies);
@@ -113,6 +126,20 @@ async function buildNetscapeCookiesBlob() {
 }
 
 async function syncCookiesToApi(apiUrl) {
+  const allDomains = [...new Set(PLATFORMS.flatMap((p) => p.domains))];
+  if (chrome?.runtime?.sendMessage) {
+    const res = await chrome.runtime.sendMessage({
+      type: "SYNC_COOKIES",
+      apiUrl,
+      domains: allDomains,
+      userAgent: navigator.userAgent,
+    });
+    if (!res?.ok) {
+      throw new Error(res?.error || "Error al sincronizar desde background.js");
+    }
+    return res.result?.session?.authenticated_platforms || [];
+  }
+
   const built = await buildNetscapeCookiesBlob();
   if (!built) {
     throw new Error("No se encontraron cookies en las plataformas soportadas.");

@@ -13,7 +13,7 @@ from fastapi import APIRouter, BackgroundTasks, File, Header, HTTPException, Upl
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
-from config import COOKIES_FILE, MAX_COOKIES_SIZE_BYTES, get_ffmpeg_path, is_safe_public_url
+from config import COOKIES_FILE, MAX_COOKIES_SIZE_BYTES, USER_AGENT_FILE, get_ffmpeg_path, is_safe_public_url
 from services.converter import converter, sanitize_filename
 from services.extractor import extractor
 from services.session_checker import inspect_cookies_file
@@ -353,6 +353,59 @@ async def upload_cookies(
         raise HTTPException(status_code=500, detail=f"No se pudo guardar cookies.txt: {e}")
 
 
+class CookiesSyncRequest(BaseModel):
+    netscape_cookies: str
+    domains: Optional[list[str]] = None
+    user_agent: Optional[str] = None
+
+
+@router.post("/cookies/sync")
+async def sync_cookies_json(
+    payload: CookiesSyncRequest,
+    x_admin_token: Optional[str] = Header(default=None),
+):
+    """Receive Netscape cookies directly from the Chrome/Edge extension as JSON."""
+    required_token = os.getenv("COOKIES_ADMIN_TOKEN", "").strip()
+    if required_token and x_admin_token != required_token:
+        raise HTTPException(status_code=403, detail="Token de administración inválido.")
+
+    raw = (payload.netscape_cookies or "").replace("\r\n", "\n").replace("\r", "\n")
+    if not raw.strip():
+        raise HTTPException(status_code=400, detail="El contenido de cookies está vacío.")
+    if len(raw.encode("utf-8")) > MAX_COOKIES_SIZE_BYTES:
+        raise HTTPException(status_code=413, detail="Las cookies exceden el tamaño máximo permitido (2 MB).")
+    if "# Netscape HTTP Cookie File" not in raw:
+        raise HTTPException(
+            status_code=400,
+            detail="Falta la cabecera obligatoria '# Netscape HTTP Cookie File'.",
+        )
+
+    try:
+        COOKIES_FILE.write_text(raw, encoding="utf-8", newline="\n")
+        if payload.user_agent and payload.user_agent.strip():
+            clean_ua = payload.user_agent.replace("\r", "").replace("\n", "").strip()[:512]
+            USER_AGENT_FILE.write_text(clean_ua, encoding="utf-8", newline="\n")
+
+        bytes_written = COOKIES_FILE.stat().st_size
+        session_status = inspect_cookies_file(COOKIES_FILE)
+        print(
+            f"[cookies/sync] Guardado {COOKIES_FILE.name} ({bytes_written} bytes) | "
+            f"activas={session_status['active_cookies']} "
+            f"expiradas={session_status['expired_cookies']} | "
+            f"plataformas={session_status['authenticated_platforms']}"
+        )
+        return {
+            "success": True,
+            "message": "Cookies sincronizadas y verificadas correctamente.",
+            "bytes_written": bytes_written,
+            "session": session_status,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"No se pudo guardar cookies.txt: {e}")
+
+
 @router.get("/cookies/status")
 async def cookies_status():
     """Return per-platform session status without exposing any cookie values."""
@@ -585,7 +638,7 @@ async def health_check():
     session = inspect_cookies_file(COOKIES_FILE)
     return {
         "status": "online",
-        "version": "2.5.0",
+        "version": "2.6.0",
         "yt_dlp_version": yt_dlp.version.__version__,
         "ffmpeg": get_ffmpeg_path(),
         "cookies_loaded": session["loaded"] and session["valid_format"],
