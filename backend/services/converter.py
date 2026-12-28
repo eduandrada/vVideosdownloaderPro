@@ -169,7 +169,7 @@ class MediaConverter:
                 cmd.extend(["-metadata", f"album_artist={author}"])
 
         if fmt == "mp3":
-            cmd.extend(["-c:a", "libmp3lame", "-b:a", safe_bitrate])
+            cmd.extend(["-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-c:a", "libmp3lame", "-b:a", safe_bitrate, "-threads", "0"])
             if has_thumbnail:
                 cmd.extend(["-map", "0:a:0?", "-map", "1:0", "-c:v", "mjpeg", "-id3v2_version", "3"])
                 cmd.extend(["-metadata:s:v", "title=Album cover", "-metadata:s:v", "comment=Cover (front)"])
@@ -178,15 +178,20 @@ class MediaConverter:
         elif fmt == "wav":
             cmd.extend(["-c:a", "pcm_s16le", "-map", "0:a:0?"])
         elif fmt == "aac":
-            cmd.extend(["-c:a", "aac", "-b:a", safe_bitrate, "-map", "0:a:0?"])
+            cmd.extend(["-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", safe_bitrate, "-map", "0:a:0?"])
         elif fmt == "flac":
             cmd.extend(["-c:a", "flac", "-map", "0:a:0?"])
         elif fmt == "m4a":
-            cmd.extend(["-c:a", "aac", "-b:a", safe_bitrate])
-            if has_thumbnail:
-                cmd.extend(["-map", "0:a:0?", "-map", "1:0", "-c:v", "mjpeg", "-disposition:v", "attached_pic"])
+            has_trim = (start_time is not None and start_time > 0) or (end_time is not None and end_time > 0)
+            _, acodec = await _probe_codecs(input_path)
+            if acodec == "aac" and not has_trim and not has_thumbnail:
+                cmd.extend(["-c:a", "copy", "-map", "0:a:0?"])
             else:
-                cmd.extend(["-map", "0:a:0?"])
+                cmd.extend(["-c:a", "aac", "-b:a", safe_bitrate])
+                if has_thumbnail:
+                    cmd.extend(["-map", "0:a:0?", "-map", "1:0", "-c:v", "mjpeg", "-disposition:v", "attached_pic"])
+                else:
+                    cmd.extend(["-map", "0:a:0?"])
         else:
             cmd.extend(["-c:a", "libmp3lame", "-b:a", "320k", "-map", "0:a:0?"])
 

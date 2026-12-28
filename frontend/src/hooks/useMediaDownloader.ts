@@ -83,7 +83,7 @@ export function useMediaDownloader() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: inputUrl }),
-        timeoutMs: 35000,
+        timeoutMs: 30000,
       });
 
       setMetadata(json.data);

@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from config import COOKIES_FILE, MAX_COOKIES_SIZE_BYTES, USER_AGENT_FILE, get_ffmpeg_path, is_safe_public_url
 from services.converter import converter, sanitize_filename
-from services.extractor import extractor
+from services.extractor import ExtractionError, extractor, get_last_diagnostic
 from services.session_checker import inspect_cookies_file
 from services.task_manager import task_manager
 from services.url_sanitizer import sanitize_media_url
@@ -163,11 +163,21 @@ def _classify_extraction_error(msg: str) -> str:
 @router.post("/analyze")
 @router.post("/extract")
 async def analyze_url(payload: AnalyzeRequest):
-    """Analyze/extract URL metadata without downloading, returning structured errors on failure."""
+    """Analyze/extract URL metadata without downloading, returning structured HTTP 422/502/504 errors."""
     clean_url = _validate_url_or_400(payload.url)
     try:
         data = await extractor.analyze_url(clean_url)
         return {"success": True, "data": data}
+    except ExtractionError as ee:
+        return JSONResponse(
+            status_code=ee.http_status,
+            content={
+                "success": False,
+                "error_code": ee.error_code,
+                "detail": ee.message,
+                "diagnostic": ee.diagnostic,
+            },
+        )
     except ValueError as ve:
         msg = str(ve)
         return JSONResponse(
@@ -176,6 +186,7 @@ async def analyze_url(payload: AnalyzeRequest):
                 "success": False,
                 "error_code": _classify_extraction_error(msg),
                 "detail": msg,
+                "diagnostic": get_last_diagnostic(),
             },
         )
     except Exception as e:
@@ -185,6 +196,7 @@ async def analyze_url(payload: AnalyzeRequest):
                 "success": False,
                 "error_code": "internal_error",
                 "detail": f"Fallo en la extracción: {str(e)}",
+                "diagnostic": get_last_diagnostic(),
             },
         )
 
@@ -486,10 +498,11 @@ async def test_cookies_endpoint():
 
 @router.get("/cookies/status")
 async def cookies_status():
-    """Return per-platform session status without exposing any cookie values."""
+    """Return per-platform session status and last extraction diagnostic without exposing cookie values."""
     return {
         "success": True,
         "session": inspect_cookies_file(COOKIES_FILE),
+        "last_diagnostic": get_last_diagnostic(),
     }
 
 
@@ -716,10 +729,11 @@ async def health_check():
     session = inspect_cookies_file(COOKIES_FILE)
     return {
         "status": "online",
-        "version": "2.8.0",
+        "version": "2.9.0",
         "yt_dlp_version": yt_dlp.version.__version__,
         "ffmpeg": get_ffmpeg_path(),
         "cookies_loaded": session["loaded"] and session["valid_format"],
         "authenticated_platforms": session["authenticated_platforms"],
+        "last_diagnostic": get_last_diagnostic(),
         "platform": "vVideosdownloaderPro v2 Core API",
     }

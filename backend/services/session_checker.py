@@ -145,6 +145,10 @@ def inspect_cookies_file(cookies_path: Path) -> Dict[str, Any]:
         is_auth = len(active_names) > 0
         if key == "facebook" and active_names:
             is_auth = "c_user" in active_names and "xs" in active_names
+        elif key == "youtube" and active_names:
+            # Require at least one strong authenticated YouTube/Google token to avoid false-positive "YT OK"
+            strong = {"SAPISID", "__Secure-1PSID", "__Secure-3PSID", "LOGIN_INFO"}
+            is_auth = bool(strong.intersection(active_names))
         result["platforms"][key]["authenticated"] = is_auth
         result["platforms"][key]["expired"] = not is_auth and len(expired_names) > 0
         result["platforms"][key]["matched_auth_names"] = active_names

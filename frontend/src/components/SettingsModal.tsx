@@ -41,18 +41,32 @@ interface CookieSessionReport {
   authenticated_platforms: string[];
 }
 
+interface LastDiagnostic {
+  timestamp?: string | null;
+  status?: string;
+  error_code?: string | null;
+  player_client?: string | null;
+  used_cookiefile?: boolean;
+  cookie_file_bytes?: number;
+  proxy_configured?: boolean;
+  message?: string;
+}
+
 interface HealthData {
   status?: string;
   version?: string;
+  yt_dlp_version?: string;
   ffmpeg?: string;
   cookies_loaded?: boolean;
   authenticated_platforms?: string[];
+  last_diagnostic?: LastDiagnostic;
   platform?: string;
 }
 
 export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [health, setHealth] = useState<HealthData | null>(null);
   const [sessionReport, setSessionReport] = useState<CookieSessionReport | null>(null);
+  const [lastDiagnostic, setLastDiagnostic] = useState<LastDiagnostic | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [testingCookies, setTestingCookies] = useState(false);
@@ -72,8 +86,11 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     apiFetch<HealthData>("/api/health", { timeoutMs: 8000 })
       .then((data) => setHealth(data))
       .catch(() => setHealth({ status: "offline" }));
-    apiFetch<{ success: boolean; session: CookieSessionReport }>("/api/cookies/status", { timeoutMs: 8000 })
-      .then((data) => setSessionReport(data.session))
+    apiFetch<{ success: boolean; session: CookieSessionReport; last_diagnostic?: LastDiagnostic }>("/api/cookies/status", { timeoutMs: 8000 })
+      .then((data) => {
+        setSessionReport(data.session);
+        if (data.last_diagnostic) setLastDiagnostic(data.last_diagnostic);
+      })
       .catch(() => setSessionReport(null));
   }, []);
 
@@ -303,6 +320,26 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                     >
                       <strong>{testResult.success ? "Verificación OK:" : `Aviso (${testResult.status}):`}</strong>{" "}
                       {testResult.message}
+                    </div>
+                  )}
+
+                  {lastDiagnostic && lastDiagnostic.timestamp && (
+                    <div className="p-2.5 rounded-xl bg-white/[0.02] border border-white/10 text-[10px] text-gray-400 space-y-0.5">
+                      <div>
+                        <strong className="text-gray-300">Última extracción:</strong>{" "}
+                        {new Date(lastDiagnostic.timestamp).toLocaleString()} •{" "}
+                        <span className={lastDiagnostic.status === "ok" ? "text-emerald-300" : "text-amber-300"}>
+                          {lastDiagnostic.status}
+                        </span>
+                      </div>
+                      <div>
+                        client: <code className="text-cyan-300">{lastDiagnostic.player_client || "n/a"}</code> •
+                        cookiefile: <code className="text-cyan-300">{lastDiagnostic.used_cookiefile ? "sí" : "no"}</code> ({lastDiagnostic.cookie_file_bytes ?? 0} B) •
+                        proxy: <code className="text-cyan-300">{lastDiagnostic.proxy_configured ? "sí" : "no"}</code>
+                      </div>
+                      {lastDiagnostic.message && (
+                        <div className="truncate text-gray-300">{lastDiagnostic.message}</div>
+                      )}
                     </div>
                   )}
                 </div>
