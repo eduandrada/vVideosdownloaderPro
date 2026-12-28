@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from config import COOKIES_FILE, MAX_COOKIES_SIZE_BYTES, USER_AGENT_FILE, get_ffmpeg_path, is_safe_public_url
 from services.converter import converter, sanitize_filename
 from services.extractor import ExtractionError, extractor, get_last_diagnostic
-from services.session_checker import inspect_cookies_file
+from services.session_checker import filter_and_deduplicate_netscape_cookies, inspect_cookies_file
 from services.task_manager import task_manager
 from services.url_sanitizer import sanitize_media_url
 
@@ -82,8 +82,8 @@ def _validate_url_or_400(url: str) -> str:
     return clean
 
 
-def _save_and_verify_cookies(raw_text: str, user_agent: Optional[str] = None) -> tuple[int, dict]:
-    """Normalize, persist with safe permissions, and validate Netscape cookies.txt."""
+def _save_and_verify_cookies(raw_text: str, user_agent: Optional[str] = None) -> tuple[int, dict, dict]:
+    """Filter to media domains only, deduplicate, persist with 0o600, and validate Netscape cookies.txt."""
     normalized = (raw_text or "").replace("\r\n", "\n").replace("\r", "\n")
     if not normalized.strip():
         raise HTTPException(status_code=400, detail="El archivo cookies.txt está vacío.")
@@ -96,7 +96,18 @@ def _save_and_verify_cookies(raw_text: str, user_agent: Optional[str] = None) ->
             detail="Falta la cabecera obligatoria '# Netscape HTTP Cookie File' o '# HTTP Cookie File'.",
         )
 
-    COOKIES_FILE.write_text(normalized, encoding="utf-8", newline="\n")
+    cleaned_netscape, filter_stats = filter_and_deduplicate_netscape_cookies(normalized)
+    if filter_stats["kept"] == 0:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "No se encontraron cookies activas de plataformas soportadas "
+                "(YouTube, Instagram, Facebook, TikTok, X o Pinterest). "
+                "Las cookies de otros sitios se descartan automáticamente por seguridad."
+            ),
+        )
+
+    COOKIES_FILE.write_text(cleaned_netscape, encoding="utf-8", newline="\n")
     try:
         os.chmod(COOKIES_FILE, 0o600)
     except Exception:
@@ -110,13 +121,12 @@ def _save_and_verify_cookies(raw_text: str, user_agent: Optional[str] = None) ->
     session_status = inspect_cookies_file(COOKIES_FILE)
     print(
         f"[cookies] Guardado {COOKIES_FILE} ({bytes_written} bytes) | "
-        f"status={session_status['status']} valid={session_status['valid_format']} | "
-        f"total={session_status['total_cookies']} activas={session_status['active_cookies']} "
-        f"expiradas={session_status['expired_cookies']} | "
-        f"yt_session={session_status['youtube_session_detected']} | "
+        f"kept={filter_stats['kept']} dropped_unrelated={filter_stats['dropped_unrelated']} "
+        f"dropped_expired={filter_stats['dropped_expired']} dropped_dup={filter_stats['dropped_duplicates']} | "
+        f"status={session_status['status']} yt_session={session_status['youtube_session_detected']} | "
         f"plataformas={session_status['authenticated_platforms']}"
     )
-    return bytes_written, session_status
+    return bytes_written, session_status, filter_stats
 
 
 def _make_download_progress_cb(task_id: str, start_pct: float, span_pct: float):
@@ -412,11 +422,15 @@ async def upload_cookies(
     try:
         content = await file.read()
         raw_text = content.decode("utf-8", errors="ignore")
-        bytes_written, session_status = _save_and_verify_cookies(raw_text)
+        bytes_written, session_status, filter_stats = _save_and_verify_cookies(raw_text)
         return {
             "success": True,
-            "message": "Archivo cookies.txt cargado y verificado con éxito.",
+            "message": (
+                f"Cookies filtradas y guardadas ({filter_stats['kept']} activas; "
+                f"{filter_stats['dropped_unrelated']} dominios ajenos descartados por seguridad)."
+            ),
             "bytes_written": bytes_written,
+            "filter_stats": filter_stats,
             "session": session_status,
         }
     except HTTPException:
@@ -442,14 +456,18 @@ async def sync_cookies_json(
         raise HTTPException(status_code=403, detail="Token de administración inválido.")
 
     try:
-        bytes_written, session_status = _save_and_verify_cookies(
+        bytes_written, session_status, filter_stats = _save_and_verify_cookies(
             payload.netscape_cookies,
             user_agent=payload.user_agent,
         )
         return {
             "success": True,
-            "message": "Cookies sincronizadas y verificadas correctamente.",
+            "message": (
+                f"Cookies sincronizadas ({filter_stats['kept']} activas; "
+                f"{filter_stats['dropped_unrelated']} dominios ajenos descartados)."
+            ),
             "bytes_written": bytes_written,
+            "filter_stats": filter_stats,
             "session": session_status,
         }
     except HTTPException:
@@ -729,11 +747,11 @@ async def health_check():
     session = inspect_cookies_file(COOKIES_FILE)
     return {
         "status": "online",
-        "version": "2.9.0",
+        "version": "3.0.1",
         "yt_dlp_version": yt_dlp.version.__version__,
         "ffmpeg": get_ffmpeg_path(),
         "cookies_loaded": session["loaded"] and session["valid_format"],
         "authenticated_platforms": session["authenticated_platforms"],
         "last_diagnostic": get_last_diagnostic(),
-        "platform": "vVideosdownloaderPro v2 Core API",
+        "platform": "vVideosdownloaderPro v3.0.1 Core API",
     }

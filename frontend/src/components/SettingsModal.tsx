@@ -69,6 +69,8 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [lastDiagnostic, setLastDiagnostic] = useState<LastDiagnostic | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [pasteMode, setPasteMode] = useState(false);
+  const [pastedCookies, setPastedCookies] = useState("");
   const [testingCookies, setTestingCookies] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; status: string; message: string } | null>(null);
   const [apiUrlInput, setApiUrlInput] = useState<string>("");
@@ -146,14 +148,43 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     formData.append("file", file);
 
     try {
-      await apiFetch("/api/cookies", {
+      const resp = await apiFetch<{ message?: string }>("/api/cookies", {
         method: "POST",
         body: formData
       });
-      setUploadStatus("¡Archivo cookies.txt importado con éxito!");
+      setUploadStatus(resp?.message || "¡Archivo cookies.txt importado y filtrado con éxito!");
       checkHealth();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Error al conectar con la API.";
+      setUploadStatus(`Error: ${msg}`);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handlePasteCookiesSync = async () => {
+    const trimmed = pastedCookies.trim();
+    if (!trimmed) {
+      setUploadStatus("Error: pega el contenido Netscape antes de guardar.");
+      return;
+    }
+    setUploading(true);
+    setUploadStatus(null);
+    try {
+      const resp = await apiFetch<{ message?: string }>("/api/cookies/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          netscape_cookies: trimmed,
+          user_agent: typeof navigator !== "undefined" ? navigator.userAgent : undefined,
+        }),
+      });
+      setUploadStatus(resp?.message || "¡Cookies sincronizadas y filtradas con éxito!");
+      setPastedCookies("");
+      setPasteMode(false);
+      checkHealth();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Error al sincronizar cookies.";
       setUploadStatus(`Error: ${msg}`);
     } finally {
       setUploading(false);
@@ -178,7 +209,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="text-xl font-bold text-white">Configuración vVideosdownloaderPro v2</h3>
+            <h3 className="text-xl font-bold text-white">Configuración vVideosdownloaderPro v3.0.1</h3>
             <p className="text-xs text-gray-400 mt-0.5">
               Gestión de Anti-bloqueos, Cookies de Sesión y Estado del Servidor
             </p>
@@ -356,14 +387,15 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               <span>Importar Archivo cookies.txt</span>
             </h4>
             <p className="text-xs text-gray-400 mt-1 leading-relaxed">
-              Para extraer contenido privado, historias de Instagram o evitar errores 403 de YouTube en IPs de hosting, exporta tus cookies en formato Netscape y súbelas aquí:
+              Para extraer contenido privado, historias de Instagram o evitar bloqueos de YouTube en IPs de hosting, importa tus cookies en formato Netscape.{" "}
+              <strong className="text-emerald-300">Protección automática:</strong> solo se conservan dominios multimedia (YouTube, Instagram, Facebook, TikTok, X, Pinterest); cualquier otro sitio se descarta antes de guardar.
             </p>
           </div>
 
           <label className="flex flex-col items-center justify-center p-6 border-2 border-dashed border-white/10 hover:border-cyan-400/50 rounded-2xl bg-white/[0.01] hover:bg-white/[0.03] cursor-pointer transition group">
             <UploadCloud className="w-8 h-8 text-gray-500 group-hover:text-cyan-400 transition-colors mb-2" />
             <span className="text-xs font-semibold text-gray-300 group-hover:text-white">
-              {uploading ? "Subiendo archivo..." : "Selecciona o arrastra tu cookies.txt"}
+              {uploading ? "Subiendo y filtrando..." : "Selecciona o arrastra tu cookies.txt"}
             </span>
             <span className="text-[11px] text-gray-500 mt-1">Formato Netscape Cookie File (*.txt)</span>
             <input
@@ -374,6 +406,37 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               onChange={handleFileUpload}
             />
           </label>
+
+          {/* Mobile-friendly paste option */}
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => setPasteMode((prev) => !prev)}
+              className="w-full py-2 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-xs font-semibold text-cyan-300 transition"
+            >
+              {pasteMode ? "Ocultar pegado manual" : "📱 ¿Desde celular / iPhone? Pegar cookies Netscape aquí"}
+            </button>
+
+            {pasteMode && (
+              <div className="space-y-2 p-3 rounded-2xl bg-black/50 border border-white/10">
+                <textarea
+                  value={pastedCookies}
+                  onChange={(e) => setPastedCookies(e.target.value)}
+                  rows={4}
+                  placeholder="# Netscape HTTP Cookie File&#10;.youtube.com	TRUE	/	TRUE	..."
+                  className="w-full bg-black/60 border border-white/10 rounded-xl p-2.5 text-[11px] text-gray-200 font-mono placeholder-gray-500 focus:outline-none focus:border-cyan-400/60"
+                />
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={handlePasteCookiesSync}
+                  className="w-full py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-bold text-xs transition active:scale-95 disabled:opacity-50"
+                >
+                  {uploading ? "Filtrando y guardando..." : "Guardar cookies (filtradas)"}
+                </button>
+              </div>
+            )}
+          </div>
 
           {uploadStatus && (
             <p className="text-xs text-center font-medium text-cyan-300">

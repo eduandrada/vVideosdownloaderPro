@@ -1,6 +1,7 @@
+import re
 import time
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 # Only cookie *names* and expiry are inspected; values are never exposed or logged.
 PLATFORM_AUTH_COOKIES: Dict[str, Dict[str, Any]] = {
@@ -41,6 +42,107 @@ PLATFORM_AUTH_COOKIES: Dict[str, Dict[str, Any]] = {
 }
 
 _VALID_HEADERS = ("# Netscape HTTP Cookie File", "# HTTP Cookie File")
+
+# Strict domain allowlist so unrelated personal/work cookies are NEVER persisted to disk
+_ALLOWED_MEDIA_SUFFIXES = (
+    "youtube.com",
+    "youtu.be",
+    "googlevideo.com",
+    "google.com",
+    "instagram.com",
+    "cdninstagram.com",
+    "facebook.com",
+    "fb.com",
+    "fbcdn.net",
+    "tiktok.com",
+    "x.com",
+    "twitter.com",
+    "pinterest.com",
+)
+_GOOGLE_CCTLD_RE = re.compile(r"^(?:[a-z0-9-]+\.)*google\.co(?:m\.[a-z]{2}|\.[a-z]{2})$")
+
+
+def _is_allowed_media_domain(raw_domain: str) -> bool:
+    host = raw_domain.strip().lower().lstrip(".")
+    if not host:
+        return False
+    for suffix in _ALLOWED_MEDIA_SUFFIXES:
+        if host == suffix or host.endswith(f".{suffix}"):
+            return True
+    return bool(_GOOGLE_CCTLD_RE.match(host))
+
+
+def filter_and_deduplicate_netscape_cookies(raw_text: str) -> Tuple[str, Dict[str, int]]:
+    """Strip unrelated domains, expired entries, and duplicates before saving cookies.txt."""
+    now = time.time()
+    kept_map: Dict[Tuple[str, str, str], Tuple[int, str]] = {}
+    stats = {
+        "kept": 0,
+        "dropped_unrelated": 0,
+        "dropped_expired": 0,
+        "dropped_duplicates": 0,
+        "dropped_malformed": 0,
+    }
+
+    for raw_line in (raw_text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        is_http_only = line.startswith("#HttpOnly_")
+        if line.startswith("#") and not is_http_only:
+            continue
+
+        payload_line = line[len("#HttpOnly_"):] if is_http_only else line
+        parts = payload_line.split("\t")
+        if len(parts) < 7:
+            stats["dropped_malformed"] += 1
+            continue
+
+        domain = parts[0].strip()
+        flag = parts[1].strip().upper()
+        path = parts[2].strip() or "/"
+        secure = parts[3].strip().upper()
+        expiry_raw = parts[4].strip()
+        name = parts[5].strip()
+        value = "\t".join(parts[6:]).strip()
+
+        if not domain or not name or not value:
+            stats["dropped_malformed"] += 1
+            continue
+
+        if not _is_allowed_media_domain(domain):
+            stats["dropped_unrelated"] += 1
+            continue
+
+        try:
+            expiry = int(float(expiry_raw))
+        except ValueError:
+            expiry = 0
+
+        if expiry > 0 and expiry < now:
+            stats["dropped_expired"] += 1
+            continue
+
+        norm_flag = "TRUE" if (flag == "TRUE" or domain.startswith(".")) else "FALSE"
+        norm_secure = "TRUE" if secure == "TRUE" else "FALSE"
+        prefix = "#HttpOnly_" if is_http_only else ""
+        formatted = f"{prefix}{domain}\t{norm_flag}\t{path}\t{norm_secure}\t{expiry}\t{name}\t{value}"
+
+        dedup_key = (domain.lower(), path, name)
+        if dedup_key in kept_map:
+            stats["dropped_duplicates"] += 1
+            prev_exp, _ = kept_map[dedup_key]
+            if expiry >= prev_exp:
+                kept_map[dedup_key] = (expiry, formatted)
+        else:
+            kept_map[dedup_key] = (expiry, formatted)
+
+    lines_out = ["# Netscape HTTP Cookie File", "# Filtered by vVideosdownloaderPro v3.0.1 (media domains only)"]
+    for _, formatted in kept_map.values():
+        lines_out.append(formatted)
+
+    stats["kept"] = len(kept_map)
+    return "\n".join(lines_out) + "\n", stats
 
 
 def inspect_cookies_file(cookies_path: Path) -> Dict[str, Any]:

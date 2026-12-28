@@ -6,13 +6,15 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from config import ALLOWED_ORIGINS
+from config import ALLOWED_ORIGINS, bootstrap_cookies_from_env
 from routers.download import router as download_router
 from services.task_manager import task_manager
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    bootstrap_cookies_from_env()
+
     async def periodic_cleanup():
         while True:
             await asyncio.sleep(300)  # every 5 minutes
@@ -24,12 +26,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="vVideosdownloaderPro v2 API",
+    title="vVideosdownloaderPro v3.0.1 API",
     description=(
         "Motor multimedia de alto rendimiento para descarga, transcodificación FFmpeg "
         "y eliminación de marcas de agua. Desarrollado por Eduardo Andrada / Catamarca."
     ),
-    version="2.9.0",
+    version="3.0.1",
     lifespan=lifespan,
 )
 
@@ -70,8 +72,8 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 @app.get("/")
 def read_root():
     return {
-        "service": "vVideosdownloaderPro v2 Media Engine",
-        "version": "2.9.0",
+        "service": "vVideosdownloaderPro v3.0.1 Media Engine",
+        "version": "3.0.1",
         "developer": "Eduardo Andrada / Catamarca",
         "status": "active",
         "docs": "/docs",

@@ -29,6 +29,7 @@ _LAST_DIAGNOSTIC: Dict[str, Any] = {
     "used_cookiefile": False,
     "cookie_file_bytes": 0,
     "proxy_configured": False,
+    "attempts": [],
     "message": "Sin extracciones recientes.",
 }
 
@@ -45,6 +46,7 @@ def _record_diagnostic(
     used_cookiefile: bool = False,
     cookie_file_bytes: int = 0,
     proxy_configured: bool = False,
+    attempts: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     _LAST_DIAGNOSTIC.update({
         "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -54,6 +56,7 @@ def _record_diagnostic(
         "used_cookiefile": used_cookiefile,
         "cookie_file_bytes": cookie_file_bytes,
         "proxy_configured": proxy_configured,
+        "attempts": attempts or [],
         "message": (message or "")[:300],
     })
     return dict(_LAST_DIAGNOSTIC)
@@ -233,6 +236,8 @@ class MediaExtractor:
         use_impersonate: bool = True,
         youtube_clients: Optional[List[str]] = None,
         include_cookies: bool = True,
+        socket_timeout: int = 8,
+        retries: int = 0,
     ) -> Dict[str, Any]:
         user_agent = _get_synced_user_agent() if use_desktop_ua else random.choice(USER_AGENTS)
         has_cookies = (
@@ -250,11 +255,21 @@ class MediaExtractor:
             },
         }
         # Only pin YouTube player_client when explicitly requested;
-        # forcing "android" with cookies.txt triggers "No player URL available".
+        # skip translated_subs to keep metadata extraction fast on Render.
         if youtube_clients is not None:
-            extractor_args["youtube"] = {"player_client": youtube_clients}
+            extractor_args["youtube"] = {
+                "player_client": youtube_clients,
+                "skip": ["translated_subs"],
+            }
         elif not has_cookies:
-            extractor_args["youtube"] = {"player_client": ["web", "mweb", "android_vr"]}
+            extractor_args["youtube"] = {
+                "player_client": ["android_vr", "ios", "mweb"],
+                "skip": ["translated_subs"],
+            }
+        else:
+            extractor_args["youtube"] = {
+                "skip": ["translated_subs"],
+            }
 
         opts: Dict[str, Any] = {
             "quiet": True,
@@ -267,9 +282,9 @@ class MediaExtractor:
             },
             "nocheckcertificate": os.getenv("YTDLP_NO_CHECK_CERT", "0") == "1",
             "noplaylist": True,
-            "socket_timeout": 10,
-            "retries": 1,
-            "fragment_retries": 1,
+            "socket_timeout": socket_timeout,
+            "retries": retries,
+            "fragment_retries": max(1, retries),
             "concurrent_fragment_downloads": 4,
             "geo_bypass": True,
             "ffmpeg_location": get_ffmpeg_path(),
@@ -406,20 +421,21 @@ class MediaExtractor:
         candidates = _build_candidate_urls(resolved_url, clean_url)
         cookie_report = inspect_cookies_file(COOKIES_FILE)
 
-        def _build_attempts(cand_list: List[str], is_yt: bool) -> List[Tuple[str, bool, bool, Optional[List[str]], bool]]:
+        def _build_attempts(cand_list: List[str], is_yt: bool) -> List[Tuple[str, bool, bool, Optional[List[str]], bool, float]]:
+            # Each tuple: (url, desktop_ua, use_impersonate, youtube_clients, use_cookies, per_attempt_timeout_s)
             if is_yt:
-                # 2 fast attempts within the 24s budget
                 if cookie_report["loaded"] and cookie_report["youtube_session_detected"]:
                     return [
-                        (cand_list[0], True, False, None, True),
-                        (cand_list[0], False, False, ["web_creator", "mweb", "android"], True),
+                        (cand_list[0], True, False, ["tv", "mweb"], True, 10.0),
+                        (cand_list[0], False, False, ["web_safari", "web_creator", "web"], True, 9.0),
+                        (cand_list[0], False, False, ["android_vr", "ios"], False, 7.0),
                     ]
                 return [
-                    (cand_list[0], True, False, ["android", "ios", "mweb"], False),
-                    (cand_list[0], False, False, ["web_creator", "web"], False),
+                    (cand_list[0], True, False, ["android_vr", "ios", "mweb"], False, 10.0),
+                    (cand_list[0], False, False, ["tv", "web_safari"], False, 9.0),
                 ]
             return [
-                (cand, True, True, None, True) for cand in cand_list[:2]
+                (cand, True, True, None, True, 12.0) for cand in cand_list[:2]
             ]
 
         is_youtube = platform_info["id"] == "youtube"
@@ -427,73 +443,127 @@ class MediaExtractor:
         cookie_bytes = COOKIES_FILE.stat().st_size if COOKIES_FILE.exists() else 0
         winning_client = "auto"
         used_cookies_final = False
+        attempts_log: List[Dict[str, Any]] = []
 
-        def _extract() -> Dict[str, Any]:
-            nonlocal winning_client, used_cookies_final
-            print(
-                f"[extractor] analyze url={resolved_url} | cookies_bytes={cookie_bytes} "
-                f"yt_auth={cookie_report['youtube_session_detected']} proxy={proxy_configured} | platform={platform_info['id']}"
+        def _run_single_attempt(
+            cand_url: str,
+            desktop_ua: bool,
+            use_imp: bool,
+            yt_clients: Optional[List[str]],
+            use_cookies: bool,
+            sock_timeout: int,
+        ) -> Optional[Dict[str, Any]]:
+            ydl_opts = self._get_base_ydl_opts(
+                {"skip_download": True},
+                use_desktop_ua=desktop_ua,
+                use_impersonate=use_imp,
+                youtube_clients=yt_clients,
+                include_cookies=use_cookies,
+                socket_timeout=sock_timeout,
+                retries=0,
             )
-            last_err: Optional[Exception] = None
-            for idx, (cand_url, desktop_ua, use_imp, yt_clients, use_cookies) in enumerate(
-                _build_attempts(candidates, is_youtube), start=1
-            ):
-                client_label = ",".join(yt_clients) if yt_clients else "auto"
-                try:
-                    ydl_opts = self._get_base_ydl_opts(
-                        {"skip_download": True},
-                        use_desktop_ua=desktop_ua,
-                        use_impersonate=use_imp,
-                        youtube_clients=yt_clients,
-                        include_cookies=use_cookies,
-                    )
-                    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                        result = ydl.extract_info(cand_url, download=False)
-                        if result:
-                            winning_client = client_label
-                            used_cookies_final = bool(use_cookies and cookie_bytes > 0)
-                            print(f"[extractor] OK attempt#{idx} clients={client_label} cookies={used_cookies_final}")
-                            return result
-                except Exception as exc:
-                    print(f"[extractor] FAIL attempt#{idx} clients={client_label} cookies={use_cookies}: {str(exc)[:180]}")
-                    last_err = exc
-            if last_err:
-                raise last_err
-            raise RuntimeError("No se obtuvo información multimedia del enlace.")
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                return ydl.extract_info(cand_url, download=False)
 
-        try:
-            info = await asyncio.wait_for(asyncio.to_thread(_extract), timeout=24.0)
-        except asyncio.TimeoutError:
-            msg = (
-                "Tiempo de espera agotado (24s) al consultar el video. "
-                "La IP compartida de Render está siendo limitada por YouTube o las cookies expiraron."
-            )
-            diag = _record_diagnostic(
-                status="timeout",
-                message=msg,
-                error_code="timeout",
-                player_client="timeout",
-                used_cookiefile=cookie_bytes > 0,
-                cookie_file_bytes=cookie_bytes,
-                proxy_configured=proxy_configured,
-            )
-            raise ExtractionError(msg, error_code="timeout", http_status=504, diagnostic=diag)
-        except Exception as e:
-            msg = str(e)
+        print(
+            f"[extractor] analyze url={resolved_url} | cookies_bytes={cookie_bytes} "
+            f"yt_auth={cookie_report['youtube_session_detected']} proxy={proxy_configured} | platform={platform_info['id']}"
+        )
+
+        info: Optional[Dict[str, Any]] = None
+        last_err: Optional[Exception] = None
+        timed_out_count = 0
+        attempts_plan = _build_attempts(candidates, is_youtube)
+
+        for idx, (cand_url, desktop_ua, use_imp, yt_clients, use_cookies, per_timeout) in enumerate(
+            attempts_plan, start=1
+        ):
+            client_label = ",".join(yt_clients) if yt_clients else "auto"
+            t0 = time.monotonic()
+            sock_timeout = max(5, int(per_timeout - 2))
+            try:
+                result = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        _run_single_attempt,
+                        cand_url,
+                        desktop_ua,
+                        use_imp,
+                        yt_clients,
+                        use_cookies,
+                        sock_timeout,
+                    ),
+                    timeout=per_timeout,
+                )
+                elapsed = round(time.monotonic() - t0, 2)
+                if result:
+                    info = result
+                    winning_client = client_label
+                    used_cookies_final = bool(use_cookies and cookie_bytes > 0)
+                    attempts_log.append({
+                        "attempt": idx,
+                        "client": client_label,
+                        "cookies": used_cookies_final,
+                        "elapsed_s": elapsed,
+                        "result": "ok",
+                    })
+                    print(f"[extractor] OK attempt#{idx} clients={client_label} cookies={used_cookies_final} ({elapsed}s)")
+                    break
+            except asyncio.TimeoutError:
+                elapsed = round(time.monotonic() - t0, 2)
+                timed_out_count += 1
+                attempts_log.append({
+                    "attempt": idx,
+                    "client": client_label,
+                    "cookies": bool(use_cookies and cookie_bytes > 0),
+                    "elapsed_s": elapsed,
+                    "result": f"timeout_{int(per_timeout)}s",
+                })
+                print(f"[extractor] TIMEOUT attempt#{idx} clients={client_label} cookies={use_cookies} ({elapsed}s)")
+            except Exception as exc:
+                elapsed = round(time.monotonic() - t0, 2)
+                last_err = exc
+                attempts_log.append({
+                    "attempt": idx,
+                    "client": client_label,
+                    "cookies": bool(use_cookies and cookie_bytes > 0),
+                    "elapsed_s": elapsed,
+                    "result": str(exc)[:120],
+                })
+                print(f"[extractor] FAIL attempt#{idx} clients={client_label} cookies={use_cookies} ({elapsed}s): {str(exc)[:180]}")
+
+        if info is None:
+            if last_err is None and timed_out_count > 0:
+                msg = (
+                    f"Tiempo de espera agotado tras {len(attempts_plan)} motores ({', '.join(a['client'] for a in attempts_log)}). "
+                    "La IP compartida de Render está siendo limitada por YouTube o las cookies expiraron."
+                )
+                diag = _record_diagnostic(
+                    status="timeout",
+                    message=msg,
+                    error_code="timeout",
+                    player_client=",".join(a["client"] for a in attempts_log),
+                    used_cookiefile=cookie_bytes > 0,
+                    cookie_file_bytes=cookie_bytes,
+                    proxy_configured=proxy_configured,
+                    attempts=attempts_log,
+                )
+                raise ExtractionError(msg, error_code="timeout", http_status=504, diagnostic=diag)
+
+            msg = str(last_err or "No se obtuvo información multimedia del enlace.")
             lower = msg.lower()
             if "po token" in lower or "potoken" in lower:
                 user_msg = (
                     "YouTube exigió un PO Token para esta IP de Render. "
                     "Configura YTDLP_PROXY (proxy residencial) o ejecuta el backend localmente."
                 )
-                diag = _record_diagnostic("po_token_required", user_msg, "po_token_required", None, cookie_bytes > 0, cookie_bytes, proxy_configured)
+                diag = _record_diagnostic("po_token_required", user_msg, "po_token_required", None, cookie_bytes > 0, cookie_bytes, proxy_configured, attempts_log)
                 raise ExtractionError(user_msg, error_code="po_token_required", http_status=502, diagnostic=diag)
             if "private video" in lower:
                 user_msg = (
                     "Este video o publicación es privado o no está disponible públicamente. "
                     "Si tienes acceso, sincroniza tus cookies en el menú Anti-Bloqueos."
                 )
-                diag = _record_diagnostic("unavailable", user_msg, "unavailable", None, cookie_bytes > 0, cookie_bytes, proxy_configured)
+                diag = _record_diagnostic("unavailable", user_msg, "unavailable", None, cookie_bytes > 0, cookie_bytes, proxy_configured, attempts_log)
                 raise ExtractionError(user_msg, error_code="unavailable", http_status=422, diagnostic=diag)
             if "sign in to confirm" in lower or "bot" in lower:
                 if cookie_report["loaded"] and cookie_report["youtube_session_detected"]:
@@ -501,37 +571,37 @@ class MediaExtractor:
                         "Bloqueo de IP del datacenter (Render) o cookies expiradas: YouTube rechazó "
                         "la sesión desde este servidor. Configura YTDLP_PROXY o re-sincroniza cookies."
                     )
-                    diag = _record_diagnostic("datacenter_blocked", user_msg, "datacenter_blocked", None, True, cookie_bytes, proxy_configured)
+                    diag = _record_diagnostic("datacenter_blocked", user_msg, "datacenter_blocked", None, True, cookie_bytes, proxy_configured, attempts_log)
                     raise ExtractionError(user_msg, error_code="datacenter_blocked", http_status=502, diagnostic=diag)
                 if cookie_report["loaded"] and not cookie_report["youtube_session_detected"]:
                     user_msg = (
                         "Cookies inválidas o sin sesión de YouTube (faltan SAPISID/__Secure-1PSID/__Secure-3PSID). "
                         "Inicia sesión en YouTube y re-sincroniza desde el plugin."
                     )
-                    diag = _record_diagnostic("cookies_expired", user_msg, "cookies_expired", None, True, cookie_bytes, proxy_configured)
+                    diag = _record_diagnostic("cookies_expired", user_msg, "cookies_expired", None, True, cookie_bytes, proxy_configured, attempts_log)
                     raise ExtractionError(user_msg, error_code="cookies_expired", http_status=422, diagnostic=diag)
                 user_msg = (
                     "La plataforma requiere verificación anti-bot o inicio de sesión. "
                     "Carga tu archivo cookies.txt en el menú Anti-Bloqueos o usa el plugin."
                 )
-                diag = _record_diagnostic("cookies_missing", user_msg, "cookies_missing", None, False, cookie_bytes, proxy_configured)
+                diag = _record_diagnostic("cookies_missing", user_msg, "cookies_missing", None, False, cookie_bytes, proxy_configured, attempts_log)
                 raise ExtractionError(user_msg, error_code="cookies_missing", http_status=422, diagnostic=diag)
             if "403" in msg or "forbidden" in lower:
                 user_msg = "Acceso restringido por la plataforma (Error 403). Re-sincroniza cookies.txt o usa YTDLP_PROXY."
-                diag = _record_diagnostic("datacenter_blocked", user_msg, "datacenter_blocked", None, cookie_bytes > 0, cookie_bytes, proxy_configured)
+                diag = _record_diagnostic("datacenter_blocked", user_msg, "datacenter_blocked", None, cookie_bytes > 0, cookie_bytes, proxy_configured, attempts_log)
                 raise ExtractionError(user_msg, error_code="datacenter_blocked", http_status=502, diagnostic=diag)
             if "404" in msg or "not found" in lower:
                 user_msg = "El enlace devolvió 404 (no encontrado). Copia la URL directa del video."
-                diag = _record_diagnostic("unavailable", user_msg, "unavailable", None, cookie_bytes > 0, cookie_bytes, proxy_configured)
+                diag = _record_diagnostic("unavailable", user_msg, "unavailable", None, cookie_bytes > 0, cookie_bytes, proxy_configured, attempts_log)
                 raise ExtractionError(user_msg, error_code="unavailable", http_status=422, diagnostic=diag)
             if "video unavailable" in lower or "not available" in lower:
                 user_msg = "El video o publicación no está disponible o fue eliminado por el autor."
-                diag = _record_diagnostic("unavailable", user_msg, "unavailable", None, cookie_bytes > 0, cookie_bytes, proxy_configured)
+                diag = _record_diagnostic("unavailable", user_msg, "unavailable", None, cookie_bytes > 0, cookie_bytes, proxy_configured, attempts_log)
                 raise ExtractionError(user_msg, error_code="unavailable", http_status=422, diagnostic=diag)
 
             clean_msg = re.sub(r"^(ERROR:\s*(\[[^\]]+\]\s*)?)+", "", msg).strip()
             user_msg = f"No se pudo extraer información: {clean_msg}"
-            diag = _record_diagnostic("error", user_msg, "extraction_error", None, cookie_bytes > 0, cookie_bytes, proxy_configured)
+            diag = _record_diagnostic("error", user_msg, "extraction_error", None, cookie_bytes > 0, cookie_bytes, proxy_configured, attempts_log)
             raise ExtractionError(user_msg, error_code="extraction_error", http_status=502, diagnostic=diag)
 
         # Preserve carousel entries before flattening
@@ -714,6 +784,7 @@ class MediaExtractor:
             used_cookiefile=used_cookies_final,
             cookie_file_bytes=cookie_bytes,
             proxy_configured=proxy_configured,
+            attempts=attempts_log,
         )
 
         payload = {
@@ -816,10 +887,9 @@ class MediaExtractor:
             last_err: Optional[Exception] = None
             if is_youtube:
                 attempts: List[Tuple[str, bool, bool, Optional[List[str]], bool]] = [
-                    (candidates[0], True, True, None, True),
-                    (candidates[0], False, False, ["web_creator", "mweb"], True),
-                    (candidates[0], True, False, ["tv", "web_safari", "web"], True),
-                    (candidates[0], False, True, ["android", "ios"], False),
+                    (candidates[0], True, False, ["tv", "mweb"], True),
+                    (candidates[0], False, False, ["web_safari", "web_creator", "web"], True),
+                    (candidates[0], False, False, ["android_vr", "ios"], False),
                 ]
             else:
                 attempts = [
@@ -836,6 +906,8 @@ class MediaExtractor:
                         use_impersonate=use_imp,
                         youtube_clients=yt_clients,
                         include_cookies=use_cookies,
+                        socket_timeout=15,
+                        retries=2,
                     )
                     with yt_dlp.YoutubeDL(full_opts) as ydl:
                         info = ydl.extract_info(cand_url, download=True)

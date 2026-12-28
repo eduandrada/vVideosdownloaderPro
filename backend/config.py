@@ -1,3 +1,4 @@
+import base64
 import ipaddress
 import os
 import shutil
@@ -86,3 +87,33 @@ def get_ffmpeg_path() -> str:
         pass
 
     return "ffmpeg"
+
+
+def bootstrap_cookies_from_env() -> bool:
+    """Optionally load cookies from private COOKIES_TXT_B64 env var on cold start (never committed to Git)."""
+    b64_val = os.getenv("COOKIES_TXT_B64", "").strip()
+    if not b64_val:
+        return False
+    if COOKIES_FILE.exists() and COOKIES_FILE.stat().st_size > 0:
+        return False
+    try:
+        from services.session_checker import filter_and_deduplicate_netscape_cookies
+
+        raw_text = base64.b64decode(b64_val).decode("utf-8", errors="ignore")
+        cleaned, stats = filter_and_deduplicate_netscape_cookies(raw_text)
+        if stats["kept"] == 0:
+            return False
+        COOKIES_FILE.write_text(cleaned, encoding="utf-8", newline="\n")
+        try:
+            os.chmod(COOKIES_FILE, 0o600)
+        except Exception:
+            pass
+        print(
+            f"[cookies] Bootstrap desde COOKIES_TXT_B64 completado: "
+            f"{stats['kept']} cookies activas (descartadas: {stats['dropped_unrelated']} ajenas, "
+            f"{stats['dropped_expired']} expiradas, {stats['dropped_duplicates']} duplicadas)."
+        )
+        return True
+    except Exception as exc:
+        print(f"[cookies] Aviso: no se pudo cargar COOKIES_TXT_B64 ({exc.__class__.__name__}).")
+        return False

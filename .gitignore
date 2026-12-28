@@ -16,6 +16,8 @@ backend/__pycache__/
 backend/temp/*
 !backend/temp/.gitkeep
 backend/cookies.txt
+backend/cookies_ua.txt
+*cookies*.txt
 *.log
 
 # Node & Next.js

@@ -51,13 +51,13 @@ export default function Home() {
       <Navbar onOpenSettings={() => setIsSettingsOpen(true)} />
 
       {/* Main Content Area */}
-      <main className="relative z-10 flex-1 flex flex-col items-center pt-28 sm:pt-36 px-4 sm:px-8 max-w-7xl mx-auto w-full">
+      <main className="relative z-10 flex-1 flex flex-col items-center pt-32 sm:pt-40 px-4 sm:px-8 max-w-7xl mx-auto w-full">
         {/* Hero Section Header */}
         <div className="text-center max-w-3xl mx-auto mb-8 sm:mb-12">
           {/* Badge */}
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.04] border border-white/10 text-xs font-semibold text-cyan-300 mb-4 sm:mb-6 shadow-sm">
             <Sparkles className="w-3.5 h-3.5 text-cyan-400 animate-spin" />
-            <span>vVideosdownloaderPro v2 • Ultra Fast Engine</span>
+            <span>vVideosdownloaderPro v3.0.1 • Ultra Fast Engine</span>
           </div>
 
           {/* Title */}

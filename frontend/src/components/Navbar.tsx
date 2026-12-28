@@ -30,7 +30,7 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
 
   return (
     <header className="w-full fixed top-0 left-0 z-40 px-safe sm:px-8 pt-safe pb-2 sm:py-4">
-      <div className="max-w-7xl mx-auto flex items-center justify-between glass-panel rounded-2xl px-3.5 sm:px-5 py-2.5 sm:py-3 border border-white/10 shadow-lg">
+      <div className="max-w-7xl mx-auto flex items-center justify-between bg-[#090A0F]/85 backdrop-blur-xl rounded-2xl px-3.5 sm:px-5 py-2.5 sm:py-3 border border-white/10 shadow-xl">
         {/* Brand Logo */}
         <div className="flex items-center gap-2.5 sm:gap-3">
           <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-violet-600 via-indigo-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-violet-500/30 flex-shrink-0">
@@ -42,7 +42,7 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
                 vVideos<span className="text-gradient">downloaderPro</span>
               </span>
               <span className="px-1.5 py-0.5 rounded-full bg-violet-500/20 text-cyan-300 border border-violet-500/30 text-[10px] font-bold tracking-widest uppercase">
-                v2
+                v3.0.1
               </span>
             </div>
           </div>
