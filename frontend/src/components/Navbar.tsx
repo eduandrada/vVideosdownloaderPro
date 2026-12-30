@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Zap, ShieldCheck } from "lucide-react";
-import { apiFetch, getCustomApiUrl, isUsingLocalEngine, LOCAL_ENGINE_URL, probeLocalEngine, setCustomApiUrl } from "@/lib/api";
+import { apiFetch, getApiBaseUrl, getCustomApiUrl, isUsingLocalEngine, LOCAL_ENGINE_URL, probeLocalEngine, setCustomApiUrl } from "@/lib/api";
 
 interface NavbarProps {
   onOpenSettings: () => void;
@@ -12,17 +12,25 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
   const [isLive, setIsLive] = useState(false);
   const [ytReady, setYtReady] = useState<boolean | null>(null);
   const [isLocal, setIsLocal] = useState(false);
+  const lastBaseUrlRef = useRef<string>("");
 
   useEffect(() => {
     const checkHealth = () => {
+      const currentBase = getApiBaseUrl();
+      const switchedTarget = lastBaseUrlRef.current !== "" && lastBaseUrlRef.current !== currentBase;
+      lastBaseUrlRef.current = currentBase;
       setIsLocal(isUsingLocalEngine());
-      apiFetch<{ status: string; authenticated_platforms?: string[] }>("/api/health", { timeoutMs: 10000 })
+      if (switchedTarget) {
+        setIsLive(false);
+        setYtReady(null);
+      }
+      apiFetch<{ status: string; authenticated_platforms?: string[] }>("/api/health", { timeoutMs: 8000 })
         .then((d) => {
           setIsLive(d.status === "online");
           setYtReady(Boolean(d.authenticated_platforms?.includes("youtube")));
         })
         .catch(() => {
-          // Keep current state on single transient timeout during heavy transcoding
+          setIsLive(false);
         });
     };
 
@@ -79,7 +87,9 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
             />
             <span>
               {!isLive
-                ? "Conectando..."
+                ? isLocal
+                  ? "Motor Local apagado"
+                  : "Conectando..."
                 : isLocal
                 ? "Motor Local • 0 Bloq."
                 : ytReady
