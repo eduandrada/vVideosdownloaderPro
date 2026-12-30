@@ -12,6 +12,7 @@ import httpx
 import yt_dlp
 
 from config import COOKIES_FILE, TEMP_DIR, USER_AGENTS, USER_AGENT_FILE, detect_js_runtimes, get_ffmpeg_path, is_safe_public_url
+from services.cookie_vault import temporary_cookiefile, vault_exists_and_nonempty
 from services.diagnostics import classify_raw_error
 from services.runtime_probe import probe_runtime_capabilities
 from services.session_checker import inspect_cookies_file
@@ -238,15 +239,12 @@ class MediaExtractor:
         use_impersonate: bool = True,
         youtube_clients: Optional[List[str]] = None,
         include_cookies: bool = True,
+        cookiefile_path: Optional[str] = None,
         socket_timeout: int = 8,
         retries: int = 0,
     ) -> Dict[str, Any]:
         user_agent = _get_synced_user_agent() if use_desktop_ua else random.choice(USER_AGENTS)
-        has_cookies = (
-            include_cookies
-            and COOKIES_FILE.exists()
-            and COOKIES_FILE.stat().st_size > 0
-        )
+        has_cookies = bool(include_cookies and cookiefile_path and os.path.exists(cookiefile_path))
 
         extractor_args: Dict[str, Any] = {
             "tiktok": {
@@ -282,7 +280,9 @@ class MediaExtractor:
             "socket_timeout": socket_timeout,
             "retries": retries,
             "fragment_retries": max(1, retries),
-            "concurrent_fragment_downloads": 4,
+            "concurrent_fragment_downloads": 8,
+            "http_chunk_size": 10 * 1024 * 1024,
+            "buffersize": 1024 * 1024,
             "geo_bypass": True,
             "ffmpeg_location": get_ffmpeg_path(),
             "extractor_args": extractor_args,
@@ -291,8 +291,8 @@ class MediaExtractor:
         if use_impersonate and _IMPERSONATE_TARGET is not None:
             opts["impersonate"] = _IMPERSONATE_TARGET
 
-        if has_cookies:
-            opts["cookiefile"] = str(COOKIES_FILE)
+        if has_cookies and cookiefile_path:
+            opts["cookiefile"] = cookiefile_path
 
         runtime_info = probe_runtime_capabilities()
         working_js = runtime_info.get("working_js_runtimes_opts") or detect_js_runtimes()
@@ -446,7 +446,7 @@ class MediaExtractor:
 
         is_youtube = platform_info["id"] == "youtube"
         proxy_configured = bool(self._get_random_proxy())
-        cookie_bytes = COOKIES_FILE.stat().st_size if COOKIES_FILE.exists() else 0
+        _, cookie_bytes = vault_exists_and_nonempty()
         winning_client = "auto"
         used_cookies_final = False
         attempts_log: List[Dict[str, Any]] = []
@@ -459,17 +459,19 @@ class MediaExtractor:
             use_cookies: bool,
             sock_timeout: int,
         ) -> Optional[Dict[str, Any]]:
-            ydl_opts = self._get_base_ydl_opts(
-                {"skip_download": True},
-                use_desktop_ua=desktop_ua,
-                use_impersonate=use_imp,
-                youtube_clients=yt_clients,
-                include_cookies=use_cookies,
-                socket_timeout=sock_timeout,
-                retries=0,
-            )
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                return ydl.extract_info(cand_url, download=False)
+            with temporary_cookiefile() as ck_path:
+                ydl_opts = self._get_base_ydl_opts(
+                    {"skip_download": True},
+                    use_desktop_ua=desktop_ua,
+                    use_impersonate=use_imp,
+                    youtube_clients=yt_clients,
+                    include_cookies=use_cookies,
+                    cookiefile_path=ck_path if use_cookies else None,
+                    socket_timeout=sock_timeout,
+                    retries=0,
+                )
+                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                    return ydl.extract_info(cand_url, download=False)
 
         print(
             f"[extractor] analyze url={resolved_url} | cookies_bytes={cookie_bytes} "
@@ -842,9 +844,11 @@ class MediaExtractor:
         }
 
         if extract_audio:
-            ydl_opts["format"] = "bestaudio/best"
+            ydl_opts["format"] = "bestaudio[ext=m4a]/bestaudio/best"
         elif format_id:
+            # Prefer single progressive stream when format_id already includes audio (much faster for 720p/480p/360p!)
             ydl_opts["format"] = (
+                f"{format_id}[acodec!=none]/"
                 f"{format_id}+bestaudio[ext=m4a]/"
                 f"{format_id}+bestaudio/"
                 f"{format_id}/"
@@ -875,38 +879,40 @@ class MediaExtractor:
                     (candidates[0], False, False, None, True)
                 ]
 
-            for cand_url, desktop_ua, use_imp, yt_clients, use_cookies in attempts:
-                try:
-                    full_opts = self._get_base_ydl_opts(
-                        ydl_opts,
-                        use_desktop_ua=desktop_ua,
-                        use_impersonate=use_imp,
-                        youtube_clients=yt_clients,
-                        include_cookies=use_cookies,
-                        socket_timeout=15,
-                        retries=2,
-                    )
-                    with yt_dlp.YoutubeDL(full_opts) as ydl:
-                        info = ydl.extract_info(cand_url, download=True)
-                        if isinstance(info, dict) and info.get("entries"):
-                            for entry in info["entries"]:
-                                if isinstance(entry, dict):
-                                    info = entry
-                                    break
-                        filename = ydl.prepare_filename(info)
-                        base, _ = os.path.splitext(filename)
-                        for candidate in (
-                            filename,
-                            f"{base}.mp4",
-                            f"{base}.mkv",
-                            f"{base}.webm",
-                            f"{base}.m4a",
-                        ):
-                            if os.path.exists(candidate):
-                                return Path(candidate), info
-                        return Path(filename), info
-                except Exception as exc:
-                    last_err = exc
+            with temporary_cookiefile() as ck_path:
+                for cand_url, desktop_ua, use_imp, yt_clients, use_cookies in attempts:
+                    try:
+                        full_opts = self._get_base_ydl_opts(
+                            ydl_opts,
+                            use_desktop_ua=desktop_ua,
+                            use_impersonate=use_imp,
+                            youtube_clients=yt_clients,
+                            include_cookies=use_cookies,
+                            cookiefile_path=ck_path if use_cookies else None,
+                            socket_timeout=15,
+                            retries=2,
+                        )
+                        with yt_dlp.YoutubeDL(full_opts) as ydl:
+                            info = ydl.extract_info(cand_url, download=True)
+                            if isinstance(info, dict) and info.get("entries"):
+                                for entry in info["entries"]:
+                                    if isinstance(entry, dict):
+                                        info = entry
+                                        break
+                            filename = ydl.prepare_filename(info)
+                            base, _ = os.path.splitext(filename)
+                            for candidate in (
+                                filename,
+                                f"{base}.mp4",
+                                f"{base}.mkv",
+                                f"{base}.webm",
+                                f"{base}.m4a",
+                            ):
+                                if os.path.exists(candidate):
+                                    return Path(candidate), info
+                            return Path(filename), info
+                    except Exception as exc:
+                        last_err = exc
             if last_err:
                 raise last_err
             raise RuntimeError("No se pudo descargar el contenido multimedia.")

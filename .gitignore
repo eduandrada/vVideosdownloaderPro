@@ -17,7 +17,11 @@ backend/temp/*
 !backend/temp/.gitkeep
 backend/cookies.txt
 backend/cookies_ua.txt
+backend/cookies.vault.enc
+backend/cookies.key
 *cookies*.txt
+*.vault.enc
+*.key
 /*.zip
 *.log
 

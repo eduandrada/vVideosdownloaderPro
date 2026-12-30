@@ -7,3 +7,4 @@ aiofiles>=24.1.0
 httpx>=0.28.1
 imageio-ffmpeg>=0.6.0
 mutagen>=1.47.0
+cryptography>=43.0.0

@@ -1,8 +1,33 @@
 /**
- * vVideosdownloaderPro v4.0.0 API Client
- * Connects directly to FastAPI backend (bypassing Next.js proxy rewrite issues like ECONNRESET)
- * with automatic fallback and bulletproof error parsing.
+ * vVideosdownloaderPro v5.0.1 Auto-Hybrid API Client
+ * Supports Automatic mode (auto-selects Local PC Engine when online, seamlessly falls back to Cloud on mobile/other PCs)
+ * and Manual mode (explicit backend/LAN URL override).
  */
+
+export const LOCAL_ENGINE_URL = "http://127.0.0.1:8000";
+export const CLOUD_ENGINE_URL = "https://vvideosdownloaderpro-1.onrender.com";
+
+export type EngineMode = "auto" | "manual";
+
+let _autoResolvedUrl: string | null = null;
+let _lastProbeTs = 0;
+const _PROBE_CACHE_MS = 20000;
+
+export function getEngineMode(): EngineMode {
+  if (typeof window === "undefined") return "auto";
+  const saved = localStorage.getItem("vvideo_engine_mode");
+  return saved === "manual" ? "manual" : "auto";
+}
+
+export function setEngineMode(mode: EngineMode) {
+  if (typeof window === "undefined") return;
+  localStorage.setItem("vvideo_engine_mode", mode);
+  if (mode === "auto") {
+    localStorage.removeItem("vvideo_custom_api_url");
+    _autoResolvedUrl = null;
+    _lastProbeTs = 0;
+  }
+}
 
 function normalizeBaseUrl(raw: string): string {
   let clean = (raw || "").trim();
@@ -16,33 +41,37 @@ function normalizeBaseUrl(raw: string): string {
 }
 
 export function getApiBaseUrl(): string {
-  // 1. Client-side manual override (saved via Settings modal)
-  if (typeof window !== "undefined") {
+  // 1. In Automatic mode, use the last auto-detected healthy engine if available
+  if (typeof window !== "undefined" && getEngineMode() === "auto" && _autoResolvedUrl) {
+    return _autoResolvedUrl;
+  }
+
+  // 2. Client-side manual override (only in Manual mode)
+  if (typeof window !== "undefined" && getEngineMode() === "manual") {
     const custom = localStorage.getItem("vvideo_custom_api_url");
     if (custom && custom.trim()) {
       return normalizeBaseUrl(custom);
     }
   }
 
-  // 2. Next.js public environment variable
+  // 3. Next.js public environment variable
   if (process.env.NEXT_PUBLIC_API_URL) {
     return normalizeBaseUrl(process.env.NEXT_PUBLIC_API_URL);
   }
 
-  // 3. Fallback based on current browser URL
+  // 4. Fallback based on current browser URL
   if (typeof window !== "undefined") {
     const hostname = window.location.hostname || "127.0.0.1";
-    // If running on Render, automatically point to standard backend naming
     if (hostname.endsWith(".onrender.com")) {
       if (hostname.includes("vvideosdownloaderpro")) {
-        return "https://vvideosdownloaderpro-1.onrender.com";
+        return CLOUD_ENGINE_URL;
       }
       const prefix = hostname.replace(".onrender.com", "").replace(/-web$/, "");
       return `https://${prefix}-1.onrender.com`;
     }
     return `http://${hostname}:8000`;
   }
-  return "http://127.0.0.1:8000";
+  return LOCAL_ENGINE_URL;
 }
 
 export function setCustomApiUrl(url: string | null) {
@@ -62,15 +91,12 @@ export function getCustomApiUrl(): string {
   return "";
 }
 
-export const LOCAL_ENGINE_URL = "http://127.0.0.1:8000";
-export const CLOUD_ENGINE_URL = "https://vvideosdownloaderpro-1.onrender.com";
-
 export function isUsingLocalEngine(): boolean {
   const base = getApiBaseUrl();
   return base.includes("127.0.0.1") || base.includes("localhost");
 }
 
-export async function probeLocalEngine(timeoutMs = 1500): Promise<boolean> {
+export async function probeLocalEngine(timeoutMs = 1000): Promise<boolean> {
   if (typeof window === "undefined") return false;
   try {
     const controller = new AbortController();
@@ -83,6 +109,25 @@ export async function probeLocalEngine(timeoutMs = 1500): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * In Automatic mode, transparently detects whether Motor Local PC is online.
+ * If online -> uses Local PC Engine (0 YouTube blocks); otherwise -> uses Cloud Engine seamlessly.
+ */
+export async function resolveAutoEngine(force = false): Promise<string> {
+  if (typeof window === "undefined") return LOCAL_ENGINE_URL;
+  if (getEngineMode() !== "auto") return getApiBaseUrl();
+
+  const now = Date.now();
+  if (!force && _autoResolvedUrl && now - _lastProbeTs < _PROBE_CACHE_MS) {
+    return _autoResolvedUrl;
+  }
+
+  const localAlive = await probeLocalEngine(900);
+  _autoResolvedUrl = localAlive ? LOCAL_ENGINE_URL : CLOUD_ENGINE_URL;
+  _lastProbeTs = now;
+  return _autoResolvedUrl;
 }
 
 export function getApiUrl(endpoint: string): string {
@@ -100,6 +145,9 @@ export async function apiFetch<T = unknown>(
   options?: ApiFetchOptions
 ): Promise<T> {
   const cleanEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
+  if (typeof window !== "undefined" && getEngineMode() === "auto") {
+    await resolveAutoEngine();
+  }
   const usingLocal = isUsingLocalEngine();
   const directUrl = getApiUrl(cleanEndpoint);
 
@@ -188,7 +236,7 @@ export async function apiFetch<T = unknown>(
 
     if (res.status === 404) {
       if (usingLocal) {
-        errorMessage = `Ruta no encontrada (404) en Motor Local (${directUrl}). Verifica que sea el backend de vVideosdownloaderPro v4.0.0 en el puerto 8000.`;
+        errorMessage = `Ruta no encontrada (404) en Motor Local (${directUrl}). Verifica que sea el backend de vVideosdownloaderPro v5.0.1 en el puerto 8000.`;
       } else {
         errorMessage = `Ruta no encontrada (404) en ${directUrl}. Revisa la URL del backend en "Anti-Bloqueos" (no agregues /api al final).`;
       }

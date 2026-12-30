@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { Zap, ShieldCheck } from "lucide-react";
-import { apiFetch, getApiBaseUrl, getCustomApiUrl, isUsingLocalEngine, LOCAL_ENGINE_URL, probeLocalEngine, setCustomApiUrl } from "@/lib/api";
+import { apiFetch, getApiBaseUrl, getEngineMode, isUsingLocalEngine, resolveAutoEngine } from "@/lib/api";
 
 interface NavbarProps {
   onOpenSettings: () => void;
@@ -15,7 +15,10 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
   const lastBaseUrlRef = useRef<string>("");
 
   useEffect(() => {
-    const checkHealth = () => {
+    const checkHealth = async () => {
+      if (getEngineMode() === "auto") {
+        await resolveAutoEngine();
+      }
       const currentBase = getApiBaseUrl();
       const switchedTarget = lastBaseUrlRef.current !== "" && lastBaseUrlRef.current !== currentBase;
       lastBaseUrlRef.current = currentBase;
@@ -34,21 +37,8 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
         });
     };
 
-    // If Motor Local PC is running on 127.0.0.1:8000 and no explicit custom URL was saved, prioritize it automatically.
-    if (!getCustomApiUrl()) {
-      probeLocalEngine(1200)
-        .then((alive) => {
-          if (alive) {
-            setCustomApiUrl(LOCAL_ENGINE_URL);
-          }
-          checkHealth();
-        })
-        .catch(() => checkHealth());
-    } else {
-      checkHealth();
-    }
-
-    const timer = setInterval(checkHealth, 15000);
+    void checkHealth();
+    const timer = setInterval(() => void checkHealth(), 15000);
     return () => clearInterval(timer);
   }, []);
 
@@ -66,7 +56,7 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
                 vVideos<span className="text-gradient">downloaderPro</span>
               </span>
               <span className="px-1.5 py-0.5 rounded-full bg-violet-500/20 text-cyan-300 border border-violet-500/30 text-[10px] font-bold tracking-widest uppercase">
-                v4.0.0
+                v5.0.1
               </span>
             </div>
           </div>

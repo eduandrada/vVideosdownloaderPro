@@ -1,29 +1,29 @@
 @echo off
 chcp 65001 >nul
-title vVideosdownloaderPro v4.0.0 - Motor Local Verificable (0 Bloqueos)
+title vVideosdownloaderPro v5.0.1 - Motor Local & Red Wi-Fi (0 Bloqueos)
 echo ============================================================================
-echo   vVideosdownloaderPro v4.0.0 - Motor Local de Descarga Verificable
-echo   yt-dlp + Deno/Node EJS + FFmpeg/FFprobe + Validacion SHA-256
+echo   vVideosdownloaderPro v5.0.1 - Motor Hibrido Automatico (PC + Wi-Fi Movil)
+echo   yt-dlp 2026 + Boveda Encriptada AES + FFmpeg 0-CPU Copy + SHA-256
 echo ============================================================================
 echo.
 
 cd /d "%~dp0backend"
 set "ALLOWED_ORIGINS=*"
 
-where deno >nul 2>&1 && (echo [OK] Deno detectado en PATH) || (
-    where node >nul 2>&1 && (echo [OK] Node.js detectado en PATH para EJS) || (echo [AVISO] Ni Deno ni Node.js detectados; instala Node.js o Deno para formatos 4K de YouTube)
+where deno >nul 2>&1 && (echo [OK] Deno detectado) || (
+    where node >nul 2>&1 && (echo [OK] Node.js detectado para EJS) || (echo [AVISO] Instala Node.js o Deno para formatos 4K)
 )
 
+for /f "tokens=2 delims=:" %%a in ('ipconfig ^| findstr /i "IPv4"') do (
+    echo [WIFI] Direccion para iPhone/Android en la misma red: http://%%a:8000
+)
+echo [PC]   Direccion automatica en esta PC:              http://127.0.0.1:8000
+echo.
+
 if exist "venv\Scripts\uvicorn.exe" (
-    echo [OK] Iniciando API v4.0.0 en http://127.0.0.1:8000 ...
-    echo.
-    echo  Abre https://vvideosdownloaderpro.onrender.com (se conectara automaticamente
-    echo  al Motor Local PC si esta activo, o seleccionalo en Anti-Bloqueos).
-    echo.
-    "venv\Scripts\uvicorn.exe" main:app --host 127.0.0.1 --port 8000
+    "venv\Scripts\uvicorn.exe" main:app --host 0.0.0.0 --port 8000
 ) else (
-    echo [INFO] Usando Python del sistema...
-    python -m uvicorn main:app --host 127.0.0.1 --port 8000
+    python -m uvicorn main:app --host 0.0.0.0 --port 8000
 )
 
 pause

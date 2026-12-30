@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from config import COOKIES_FILE, MAX_COOKIES_SIZE_BYTES, USER_AGENT_FILE, detect_js_runtimes, get_ffmpeg_path, is_safe_public_url
 from services.converter import converter, kill_active_ffmpeg, sanitize_filename
+from services.cookie_vault import save_encrypted_cookies
 from services.diagnostics import classify_raw_error
 from services.extractor import ExtractionError, extractor, get_last_diagnostic
 from services.runtime_probe import probe_runtime_capabilities
@@ -110,20 +111,15 @@ def _save_and_verify_cookies(raw_text: str, user_agent: Optional[str] = None) ->
             ),
         )
 
-    COOKIES_FILE.write_text(cleaned_netscape, encoding="utf-8", newline="\n")
-    try:
-        os.chmod(COOKIES_FILE, 0o600)
-    except Exception:
-        pass
+    bytes_written = save_encrypted_cookies(cleaned_netscape)
 
     if user_agent and user_agent.strip():
         clean_ua = user_agent.replace("\r", "").replace("\n", "").strip()[:512]
         USER_AGENT_FILE.write_text(clean_ua, encoding="utf-8", newline="\n")
 
-    bytes_written = COOKIES_FILE.stat().st_size
     session_status = inspect_cookies_file(COOKIES_FILE)
     print(
-        f"[cookies] Guardado {COOKIES_FILE} ({bytes_written} bytes) | "
+        f"[cookies] Bóveda encriptada guardada ({bytes_written} bytes cifrados) | "
         f"kept={filter_stats['kept']} dropped_unrelated={filter_stats['dropped_unrelated']} "
         f"dropped_expired={filter_stats['dropped_expired']} dropped_dup={filter_stats['dropped_duplicates']} | "
         f"status={session_status['status']} yt_session={session_status['youtube_session_detected']} | "
@@ -855,18 +851,19 @@ async def remove_watermark_inpaint(req: WatermarkInpaintRequest, background_task
 
 @router.get("/health")
 async def health_check():
-    """Return verified runtime capabilities (yt-dlp, EJS, Deno/Node, FFmpeg/FFprobe, PO Token) and cookies status."""
+    """Return verified runtime capabilities (yt-dlp, EJS, Deno/Node, FFmpeg/FFprobe, PO Token) and encrypted vault status."""
     session = inspect_cookies_file(COOKIES_FILE)
     runtime = probe_runtime_capabilities()
     return {
         "status": "online",
-        "version": "4.0.0",
+        "version": "5.0.1",
         "yt_dlp_version": runtime["yt_dlp_version"],
         "js_runtimes": runtime["working_js_runtime_names"],
         "runtime": runtime,
         "ffmpeg": runtime["ffmpeg"]["path"],
         "cookies_loaded": session["loaded"] and session["valid_format"],
+        "cookies_encrypted": bool(session.get("encrypted")),
         "authenticated_platforms": session["authenticated_platforms"],
         "last_diagnostic": get_last_diagnostic(),
-        "platform": "vVideosdownloaderPro v4.0.0 Verified Media Engine",
+        "platform": "vVideosdownloaderPro v5.0.1 Auto-Hybrid Verified Engine",
     }

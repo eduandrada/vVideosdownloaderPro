@@ -58,7 +58,7 @@ export default function Home() {
           {/* Badge */}
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.04] border border-white/10 text-xs font-semibold text-cyan-300 mb-4 sm:mb-6 shadow-sm">
             <Sparkles className="w-3.5 h-3.5 text-cyan-400 animate-spin" />
-            <span>vVideosdownloaderPro v4.0.0 • Motor Híbrido Verificable</span>
+            <span>vVideosdownloaderPro v5.0.1 • Automático & Encriptado</span>
           </div>
 
           {/* Title */}

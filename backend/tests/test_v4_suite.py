@@ -193,7 +193,7 @@ class TestV4Suite(unittest.TestCase):
         client = TestClient(app)
         r_health = client.get("/api/health")
         self.assertEqual(r_health.status_code, 200)
-        self.assertEqual(r_health.json()["version"], "4.0.0")
+        self.assertEqual(r_health.json()["version"], "5.0.1")
 
         r_pna = client.options(
             "/api/analyze",

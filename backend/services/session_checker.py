@@ -137,7 +137,7 @@ def filter_and_deduplicate_netscape_cookies(raw_text: str) -> Tuple[str, Dict[st
         else:
             kept_map[dedup_key] = (expiry, formatted)
 
-    lines_out = ["# Netscape HTTP Cookie File", "# Filtered by vVideosdownloaderPro v4.0.0 (media domains only)"]
+    lines_out = ["# Netscape HTTP Cookie File", "# Filtered by vVideosdownloaderPro v5.0.1 (media domains only)"]
     for _, formatted in kept_map.values():
         lines_out.append(formatted)
 
@@ -146,11 +146,14 @@ def filter_and_deduplicate_netscape_cookies(raw_text: str) -> Tuple[str, Dict[st
 
 
 def inspect_cookies_file(cookies_path: Path) -> Dict[str, Any]:
-    """Strictly validate a Netscape cookies.txt file and report per-platform session status."""
+    """Strictly validate encrypted vault (or legacy cookies.txt) and report per-platform session status."""
+    from services.cookie_vault import read_decrypted_cookies, vault_exists_and_nonempty
+
     now = time.time()
     result: Dict[str, Any] = {
         "status": "missing",
         "loaded": False,
+        "encrypted": False,
         "valid_format": False,
         "has_netscape_header": False,
         "total_cookies": 0,
@@ -172,21 +175,22 @@ def inspect_cookies_file(cookies_path: Path) -> Dict[str, Any]:
             "matched_auth_names": [],
         }
 
-    if not cookies_path.exists():
+    has_vault, size = vault_exists_and_nonempty()
+    if not has_vault:
         return result
 
-    size = cookies_path.stat().st_size
     result["file_size_bytes"] = size
     if size == 0:
         result["status"] = "empty"
         return result
 
-    result["loaded"] = True
-    try:
-        raw_text = cookies_path.read_text(encoding="utf-8", errors="ignore")
-    except Exception:
+    raw_text = read_decrypted_cookies()
+    if raw_text is None:
         result["status"] = "unreadable"
         return result
+
+    result["loaded"] = True
+    result["encrypted"] = True
 
     lines = raw_text.splitlines()
     has_header = any(line.strip().startswith(h) for line in lines[:5] for h in _VALID_HEADERS)

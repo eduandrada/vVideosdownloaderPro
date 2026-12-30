@@ -26,24 +26,24 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="vVideosdownloaderPro v4.0.0 API",
+    title="vVideosdownloaderPro v5.0.1 API",
     description=(
-        "Motor híbrido de extracción, transcodificación FFmpeg y descarga verificable (FFprobe + SHA-256). "
+        "Motor híbrido automático con bóveda encriptada (Fernet AES), FFmpeg sin recodificación y descarga verificable. "
         "Desarrollado por Eduardo Andrada / Catamarca."
     ),
-    version="4.0.0",
+    version="5.0.1",
     lifespan=lifespan,
 )
 
 # CORS: avoid pairing wildcard "*" with allow_credentials=True.
-# Always allow Render production origins, local engine origins (localhost / 127.0.0.1),
+# Always allow Render production origins, local PC & Wi-Fi LAN origins (iPhone/Android),
 # and Chrome Private Network Access (HTTPS Render -> http://127.0.0.1:8000).
 import inspect as _inspect
 
 _allow_all = "*" in ALLOWED_ORIGINS
 _cors_kwargs = {
     "allow_origins": ["*"] if _allow_all else ALLOWED_ORIGINS,
-    "allow_origin_regex": None if _allow_all else r"^https://.*\.onrender\.com$|^http://(localhost|127\.0\.0\.1)(:\d+)?$",
+    "allow_origin_regex": None if _allow_all else r"^https://.*\.onrender\.com$|^http://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$",
     "allow_credentials": not _allow_all,
     "allow_methods": ["*"],
     "allow_headers": ["*"],
@@ -87,8 +87,8 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 @app.get("/")
 def read_root():
     return {
-        "service": "vVideosdownloaderPro v4.0.0 Verified Media Engine",
-        "version": "4.0.0",
+        "service": "vVideosdownloaderPro v5.0.1 Auto-Hybrid Media Engine",
+        "version": "5.0.1",
         "developer": "Eduardo Andrada / Catamarca",
         "status": "active",
         "docs": "/docs",

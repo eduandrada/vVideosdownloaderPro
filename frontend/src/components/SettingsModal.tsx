@@ -17,9 +17,13 @@ import {
   getApiBaseUrl,
   setCustomApiUrl,
   getCustomApiUrl,
+  getEngineMode,
+  setEngineMode,
+  EngineMode,
   LOCAL_ENGINE_URL,
   CLOUD_ENGINE_URL,
   probeLocalEngine,
+  resolveAutoEngine,
 } from "@/lib/api";
 import { InstallPluginCard } from "@/components/InstallPluginCard";
 
@@ -67,6 +71,7 @@ interface HealthData {
   js_runtimes?: string[];
   ffmpeg?: string;
   cookies_loaded?: boolean;
+  cookies_encrypted?: boolean;
   authenticated_platforms?: string[];
   last_diagnostic?: LastDiagnostic;
   platform?: string;
@@ -85,11 +90,13 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [apiUrlInput, setApiUrlInput] = useState<string>("");
   const [saveUrlSuccess, setSaveUrlSuccess] = useState(false);
   const [localEngineDetected, setLocalEngineDetected] = useState(false);
+  const [engineMode, setEngineModeState] = useState<EngineMode>("auto");
   const [prevOpen, setPrevOpen] = useState(isOpen);
 
   if (isOpen !== prevOpen) {
     setPrevOpen(isOpen);
     if (isOpen) {
+      setEngineModeState(getEngineMode());
       setApiUrlInput(getCustomApiUrl() || getApiBaseUrl());
     }
   }
@@ -113,7 +120,19 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     }
   }, [isOpen, checkHealth]);
 
+  const handleSwitchMode = async (mode: EngineMode) => {
+    setEngineMode(mode);
+    setEngineModeState(mode);
+    if (mode === "auto") {
+      await resolveAutoEngine(true);
+    }
+    setApiUrlInput(getCustomApiUrl() || getApiBaseUrl());
+    checkHealth();
+  };
+
   const handleQuickSwitch = (targetUrl: string) => {
+    setEngineMode("manual");
+    setEngineModeState("manual");
     setApiUrlInput(targetUrl);
     setCustomApiUrl(targetUrl);
     setSaveUrlSuccess(true);
@@ -235,19 +254,71 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="text-xl font-bold text-white">Configuración vVideosdownloaderPro v4.0.0</h3>
+            <h3 className="text-xl font-bold text-white">Configuración vVideosdownloaderPro v5.0.1</h3>
             <p className="text-xs text-gray-400 mt-0.5">
-              Gestión de Anti-bloqueos, Cookies de Sesión y Estado del Servidor
+              Motor Híbrido Inteligente • Bóveda Encriptada (AES)
             </p>
           </div>
         </div>
+
+        {/* Automatic vs Manual Mode Toggle */}
+        <div className="p-1.5 rounded-2xl bg-black/50 border border-white/10 grid grid-cols-2 gap-1.5 mb-5">
+          <button
+            type="button"
+            onClick={() => handleSwitchMode("auto")}
+            className={`py-2.5 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+              engineMode === "auto"
+                ? "bg-gradient-to-r from-violet-600 to-cyan-500 text-white shadow-lg shadow-cyan-500/20"
+                : "text-gray-400 hover:text-white hover:bg-white/5"
+            }`}
+          >
+            <span>⚡ Automático</span>
+            <span className="text-[10px] opacity-80">(Recomendado)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSwitchMode("manual")}
+            className={`py-2.5 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+              engineMode === "manual"
+                ? "bg-white/15 text-white border border-white/20"
+                : "text-gray-400 hover:text-white hover:bg-white/5"
+            }`}
+          >
+            <span>⚙️ Manual</span>
+            <span className="text-[10px] opacity-80">(Avanzado)</span>
+          </button>
+        </div>
+
+        {/* Automatic Mode Clean Summary (hides URLs & technical fields) */}
+        {engineMode === "auto" && (
+          <div className="p-4 rounded-2xl bg-emerald-500/[0.06] border border-emerald-500/20 space-y-2 mb-6">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-emerald-300">
+                ⚡ Modo Automático Inteligente Activo
+              </span>
+              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                health?.status === "online"
+                  ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                  : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+              }`}>
+                {health?.status === "online"
+                  ? localEngineDetected ? "● Motor Local PC" : "● Nube Optimizada"
+                  : "○ Conectando..."}
+              </span>
+            </div>
+            <p className="text-[11px] text-gray-300 leading-relaxed">
+              El sistema detecta automáticamente si tu PC tiene el motor local activo (0 bloqueos en YouTube) o cambia sin interrupciones a la nube en iPhone/Android y otras PCs. Tus cookies se almacenan cifradas con <strong>Fernet AES</strong> y nunca se exponen en la web.
+            </p>
+          </div>
+        )}
 
         {/* Smart Plugin & Mobile App Install */}
         <div className="mb-6">
           <InstallPluginCard compact />
         </div>
 
-        {/* Backend API Connection Box */}
+        {/* Backend API Connection Box (Visible only in Manual Mode) */}
+        {engineMode === "manual" && (
         <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3 mb-6">
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-semibold text-gray-300 uppercase tracking-wider flex items-center gap-2">
@@ -315,10 +386,11 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
 
           {health?.status !== "online" && (
             <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-200 mt-2">
-              💡 <strong>¿Todavía no creaste el Backend en Render?</strong> Ve a tu panel de Render ➔ <strong>+ New</strong> ➔ <strong>Web Service</strong> ➔ Selecciona tu repo ➔ Language <strong>Python 3</strong> ➔ Root Directory: <code className="bg-black/40 px-1 py-0.5 rounded text-cyan-300">backend</code>.
+              💡 <strong>Tip móvil Wi-Fi:</strong> Si inicias <code className="bg-black/40 px-1 py-0.5 rounded text-cyan-300">Iniciar_Motor_Local.bat</code> en tu PC, puedes ingresar la IP Wi-Fi local (ej. <code className="bg-black/40 px-1 py-0.5 rounded text-cyan-300">http://192.168.1.X:8000</code>) desde tu iPhone o Android en la misma red.
             </div>
           )}
         </div>
+        )}
 
         {/* System Health Section */}
         <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/5 space-y-3 mb-6">

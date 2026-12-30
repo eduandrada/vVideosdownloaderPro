@@ -120,26 +120,25 @@ def detect_js_runtimes() -> dict[str, dict[str, str]]:
 
 
 def bootstrap_cookies_from_env() -> bool:
-    """Optionally load cookies from private COOKIES_TXT_B64 env var on cold start (never committed to Git)."""
+    """Optionally load cookies from private COOKIES_TXT_B64 env var into encrypted vault on cold start."""
     b64_val = os.getenv("COOKIES_TXT_B64", "").strip()
     if not b64_val:
         return False
-    if COOKIES_FILE.exists() and COOKIES_FILE.stat().st_size > 0:
-        return False
     try:
+        from services.cookie_vault import save_encrypted_cookies, vault_exists_and_nonempty
         from services.session_checker import filter_and_deduplicate_netscape_cookies
+
+        has_vault, _ = vault_exists_and_nonempty()
+        if has_vault:
+            return False
 
         raw_text = base64.b64decode(b64_val).decode("utf-8", errors="ignore")
         cleaned, stats = filter_and_deduplicate_netscape_cookies(raw_text)
         if stats["kept"] == 0:
             return False
-        COOKIES_FILE.write_text(cleaned, encoding="utf-8", newline="\n")
-        try:
-            os.chmod(COOKIES_FILE, 0o600)
-        except Exception:
-            pass
+        save_encrypted_cookies(cleaned)
         print(
-            f"[cookies] Bootstrap desde COOKIES_TXT_B64 completado: "
+            f"[cookies] Bootstrap encriptado desde COOKIES_TXT_B64 completado: "
             f"{stats['kept']} cookies activas (descartadas: {stats['dropped_unrelated']} ajenas, "
             f"{stats['dropped_expired']} expiradas, {stats['dropped_duplicates']} duplicadas)."
         )

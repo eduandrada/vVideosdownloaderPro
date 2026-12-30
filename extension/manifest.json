@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "vVideosdownloaderPro — Detector de Sesión",
-  "version": "4.0.0",
+  "version": "5.0.1",
   "description": "Detecta sesiones activas (YouTube, YouTube Music, Instagram, Facebook, TikTok, X), exporta cookies Netscape y sincroniza con el backend bajo confirmación del usuario.",
   "permissions": ["cookies", "tabs", "activeTab", "scripting", "storage"],
   "host_permissions": [
