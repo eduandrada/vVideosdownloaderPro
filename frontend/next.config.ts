@@ -14,7 +14,7 @@ const nextConfig: NextConfig = {
     if (!backendUrl.startsWith("http://") && !backendUrl.startsWith("https://")) {
       backendUrl = `https://${backendUrl}`;
     }
-    backendUrl = backendUrl.replace(/\/+$/, "");
+    backendUrl = backendUrl.replace(/\/+$/, "").replace(/\/api$/i, "");
     return [
       {
         source: "/api/:path*",

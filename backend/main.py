@@ -36,15 +36,30 @@ app = FastAPI(
 )
 
 # CORS: avoid pairing wildcard "*" with allow_credentials=True.
+# Always allow Render production origins, local engine origins (localhost / 127.0.0.1),
+# and Chrome Private Network Access (HTTPS Render -> http://127.0.0.1:8000).
+import inspect as _inspect
+
 _allow_all = "*" in ALLOWED_ORIGINS
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"] if _allow_all else ALLOWED_ORIGINS,
-    allow_origin_regex=None if _allow_all else r"https://.*\.onrender\.com",
-    allow_credentials=not _allow_all,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+_cors_kwargs = {
+    "allow_origins": ["*"] if _allow_all else ALLOWED_ORIGINS,
+    "allow_origin_regex": None if _allow_all else r"^https://.*\.onrender\.com$|^http://(localhost|127\.0\.0\.1)(:\d+)?$",
+    "allow_credentials": not _allow_all,
+    "allow_methods": ["*"],
+    "allow_headers": ["*"],
+}
+if "allow_private_network" in _inspect.signature(CORSMiddleware.__init__).parameters:
+    _cors_kwargs["allow_private_network"] = True
+app.add_middleware(CORSMiddleware, **_cors_kwargs)
+
+
+@app.middleware("http")
+async def private_network_access_middleware(request: Request, call_next):
+    """Ensure Private Network Access header is also present on older Starlette versions."""
+    response = await call_next(request)
+    if request.headers.get("access-control-request-private-network") == "true" or request.method == "OPTIONS":
+        response.headers.setdefault("Access-Control-Allow-Private-Network", "true")
+    return response
 
 # Mount routes
 app.include_router(download_router)

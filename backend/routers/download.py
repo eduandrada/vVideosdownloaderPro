@@ -171,7 +171,11 @@ def _classify_extraction_error(msg: str) -> str:
 
 
 @router.post("/analyze")
+@router.post("/analyze/")
+@router.post("/info")
+@router.post("/info/")
 @router.post("/extract")
+@router.post("/extract/")
 async def analyze_url(payload: AnalyzeRequest):
     """Analyze/extract URL metadata without downloading, returning structured HTTP 422/502/504 errors."""
     clean_url = _validate_url_or_400(payload.url)

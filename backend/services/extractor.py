@@ -428,14 +428,14 @@ class MediaExtractor:
                     return [
                         # Attempt 1: Native yt-dlp 2026 default (visionos/web/tv + EJS JS runtime) with cookies
                         (cand_list[0], True, False, None, True, 11.0),
-                        # Attempt 2: TV / Safari / mweb fallback with cookies
+                        # Attempt 2: TV / Safari / mweb fallback with cookies & rotated UA
                         (cand_list[0], False, False, ["tv", "web_safari", "mweb"], True, 9.0),
-                        # Attempt 3: Cookie-free mobile/VR fallback for public videos
-                        (cand_list[0], False, False, ["visionos", "android_vr", "ios"], False, 8.0),
+                        # Attempt 3: Android + Web fallback (reduces datacenter IP blocks for public videos)
+                        (cand_list[0], False, False, ["android", "web", "android_vr"], False, 8.0),
                     ]
                 return [
                     (cand_list[0], True, False, None, False, 11.0),
-                    (cand_list[0], False, False, ["visionos", "android_vr", "ios"], False, 9.0),
+                    (cand_list[0], False, False, ["android", "web", "ios"], False, 9.0),
                 ]
             return [
                 (cand, True, True, None, True, 12.0) for cand in cand_list[:2]

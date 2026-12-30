@@ -18,6 +18,7 @@ backend/temp/*
 backend/cookies.txt
 backend/cookies_ua.txt
 *cookies*.txt
+/*.zip
 *.log
 
 # Node & Next.js

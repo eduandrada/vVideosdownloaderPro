@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { Zap, ShieldCheck } from "lucide-react";
-import { apiFetch, isUsingLocalEngine } from "@/lib/api";
+import { apiFetch, getCustomApiUrl, isUsingLocalEngine, LOCAL_ENGINE_URL, probeLocalEngine, setCustomApiUrl } from "@/lib/api";
 
 interface NavbarProps {
   onOpenSettings: () => void;
@@ -25,7 +25,21 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
           // Keep current state on single transient timeout during heavy transcoding
         });
     };
-    checkHealth();
+
+    // If Motor Local PC is running on 127.0.0.1:8000 and no explicit custom URL was saved, prioritize it automatically.
+    if (!getCustomApiUrl()) {
+      probeLocalEngine(1200)
+        .then((alive) => {
+          if (alive) {
+            setCustomApiUrl(LOCAL_ENGINE_URL);
+          }
+          checkHealth();
+        })
+        .catch(() => checkHealth());
+    } else {
+      checkHealth();
+    }
+
     const timer = setInterval(checkHealth, 15000);
     return () => clearInterval(timer);
   }, []);
