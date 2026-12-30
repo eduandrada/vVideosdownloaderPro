@@ -72,9 +72,21 @@ async function exportCookiesAsNetscape(domainsInput = SUPPORTED_DOMAINS) {
 
 /**
  * Envía cookies formateadas en Netscape al endpoint POST /api/cookies/sync del backend.
+ * Seguridad v4.0.0: solo permite transporte HTTPS o localhost/127.0.0.1.
  */
 async function syncCookiesToBackend(apiUrl, domains = SUPPORTED_DOMAINS, userAgent = "") {
-  const cleanApi = (apiUrl || DEFAULT_API_URL).trim().replace(/\/+$/, "");
+  const cleanApi = (apiUrl || DEFAULT_API_URL).trim().replace(/\/+$/, "").replace(/\/api$/i, "");
+  let parsedApi;
+  try {
+    parsedApi = new URL(cleanApi);
+  } catch {
+    throw new Error("URL de backend inválida.");
+  }
+  const isLocalHost = parsedApi.hostname === "127.0.0.1" || parsedApi.hostname === "localhost";
+  if (parsedApi.protocol !== "https:" && !(parsedApi.protocol === "http:" && isLocalHost)) {
+    throw new Error("Por seguridad, solo se permite enviar cookies por HTTPS o a localhost/127.0.0.1.");
+  }
+
   const exported = await exportCookiesAsNetscape(domains);
   if (exported.count === 0) {
     throw new Error("No se encontraron cookies en los dominios soportados.");

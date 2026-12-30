@@ -1,22 +1,24 @@
 @echo off
 chcp 65001 >nul
-title vVideosdownloaderPro v3.1.0 - Motor Local (IP Residencial - 0 Bloqueos)
+title vVideosdownloaderPro v4.0.0 - Motor Local Verificable (0 Bloqueos)
 echo ============================================================================
-echo   vVideosdownloaderPro v3.1.0 - Motor Local de Alto Rendimiento
-echo   IP Residencial (Sin bloqueos de datacenter Render) + Node/Deno EJS
+echo   vVideosdownloaderPro v4.0.0 - Motor Local de Descarga Verificable
+echo   yt-dlp + Deno/Node EJS + FFmpeg/FFprobe + Validacion SHA-256
 echo ============================================================================
 echo.
 
 cd /d "%~dp0backend"
-
 set "ALLOWED_ORIGINS=*"
 
+where deno >nul 2>&1 && (echo [OK] Deno detectado en PATH) || (
+    where node >nul 2>&1 && (echo [OK] Node.js detectado en PATH para EJS) || (echo [AVISO] Ni Deno ni Node.js detectados; instala Node.js o Deno para formatos 4K de YouTube)
+)
+
 if exist "venv\Scripts\uvicorn.exe" (
-    echo [OK] Usando entorno virtual backend\venv...
-    echo [OK] Iniciando API en http://127.0.0.1:8000 ...
+    echo [OK] Iniciando API v4.0.0 en http://127.0.0.1:8000 ...
     echo.
-    echo  Abre https://vvideosdownloaderpro.onrender.com y en "Anti-Bloqueos"
-    echo  pulsa "Motor Local PC (0 Bloqueos)".
+    echo  Abre https://vvideosdownloaderpro.onrender.com (se conectara automaticamente
+    echo  al Motor Local PC si esta activo, o seleccionalo en Anti-Bloqueos).
     echo.
     "venv\Scripts\uvicorn.exe" main:app --host 127.0.0.1 --port 8000
 ) else (

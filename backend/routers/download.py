@@ -15,10 +15,13 @@ from pydantic import BaseModel
 
 from config import COOKIES_FILE, MAX_COOKIES_SIZE_BYTES, USER_AGENT_FILE, detect_js_runtimes, get_ffmpeg_path, is_safe_public_url
 from services.converter import converter, sanitize_filename
+from services.diagnostics import classify_raw_error
 from services.extractor import ExtractionError, extractor, get_last_diagnostic
+from services.runtime_probe import probe_runtime_capabilities
 from services.session_checker import filter_and_deduplicate_netscape_cookies, inspect_cookies_file
 from services.task_manager import task_manager
 from services.url_sanitizer import sanitize_media_url
+from services.validator import is_path_within_temp, validate_media_file
 
 router = APIRouter(prefix="/api", tags=["Media Downloader"])
 
@@ -216,16 +219,27 @@ async def analyze_url(payload: AnalyzeRequest):
 
 
 async def process_media_pipeline(task_id: str, req: DownloadRequest):
-    """Background pipeline executing download -> trimming / conversion -> final asset."""
+    """Transactional v4.0.0 pipeline: format analysis -> download -> merge/convert -> FFprobe validation -> completed."""
     thumb_path: Optional[Path] = None
     try:
         async with task_manager.semaphore:
+            if task_manager.is_cancelled(task_id):
+                return
+
+            await task_manager.update_task(
+                task_id,
+                status="analyzing_format",
+                progress=4,
+                step="Análisis de formato",
+                message="Verificando pistas disponibles y preparando descarga...",
+            )
+
             await task_manager.update_task(
                 task_id,
                 status="downloading",
-                progress=5,
+                progress=8,
                 step="Descargando",
-                message="Extrayendo stream en alta calidad...",
+                message="Descargando pistas multimedia desde origen...",
             )
 
             is_audio = req.mode == "audio"
@@ -233,8 +247,11 @@ async def process_media_pipeline(task_id: str, req: DownloadRequest):
                 url=req.url,
                 format_id=req.format_id,
                 extract_audio=is_audio,
-                progress_callback=_make_download_progress_cb(task_id, 5.0, 0.60),
+                progress_callback=_make_download_progress_cb(task_id, 8.0, 0.54),
             )
+
+            if task_manager.is_cancelled(task_id):
+                return
 
             effective_duration = float(req.duration or info.get("duration") or 0)
             effective_title = req.title or info.get("title") or "vvideo_media"
@@ -245,14 +262,14 @@ async def process_media_pipeline(task_id: str, req: DownloadRequest):
 
             await task_manager.update_task(
                 task_id,
-                status="transcoding",
-                progress=70,
-                step="Transcodificando",
-                message="Optimizando códecs, audio y metadatos...",
+                status="converting",
+                progress=66,
+                step="Unión y conversión",
+                message="Combinando pistas, optimizando códecs y metadatos con FFmpeg...",
             )
 
             clean_title = sanitize_filename(effective_title)
-            tc_cb = _make_transcode_progress_cb(task_id, 70.0, 0.25)
+            tc_cb = _make_transcode_progress_cb(task_id, 66.0, 0.24)
 
             if is_audio:
                 target_fmt = (req.output_format or "mp3").lower()
@@ -286,24 +303,46 @@ async def process_media_pipeline(task_id: str, req: DownloadRequest):
                 )
                 final_filename = f"{clean_title}.{target_fmt}"
 
-            file_size = final_file.stat().st_size if final_file.exists() else 0
+            if task_manager.is_cancelled(task_id):
+                return
+
+            # Mandatory integrity check before marking COMPLETED
+            await task_manager.update_task(
+                task_id,
+                status="validating",
+                progress=93,
+                step="Validación FFprobe",
+                message="Verificando integridad, pistas, duración y firma SHA-256...",
+            )
+
+            validation = await validate_media_file(
+                final_file,
+                expect_video=not is_audio,
+                expect_audio=is_audio,
+                compute_hash=True,
+            )
 
             await task_manager.update_task(
                 task_id,
                 status="completed",
                 progress=100,
-                step="Completado",
-                message="¡Archivo procesado con éxito!",
+                step="Archivo disponible",
+                message="¡Archivo verificado con FFprobe y listo para descargar!",
                 file_path=str(final_file),
                 filename=final_filename,
-                file_size=file_size,
+                file_size=validation["size_bytes"],
+                sha256=validation.get("sha256"),
+                validation=validation,
             )
     except Exception as e:
+        err_code, _, structured = classify_raw_error(str(e))
         await task_manager.update_task(
             task_id,
             status="failed",
-            error=str(e),
-            message=f"Error durante el procesamiento: {str(e)}",
+            error_code=err_code,
+            diagnostic=structured,
+            error=f"{structured['what_happened']} {structured['user_action']}",
+            message=f"{structured['what_happened']} ({err_code})",
         )
     finally:
         if thumb_path and thumb_path.exists():
@@ -315,23 +354,70 @@ async def process_media_pipeline(task_id: str, req: DownloadRequest):
 
 @router.post("/download")
 async def enqueue_download(req: DownloadRequest, background_tasks: BackgroundTasks):
-    """Enqueue media processing job and return task_id for SSE tracking."""
+    """Enqueue media processing job (with active deduplication) and return task_id for SSE tracking."""
     req.url = _validate_url_or_400(req.url)
+    dedup_key = f"{req.url}|{req.mode}|{req.format_id or ''}|{req.output_format or ''}|{req.bitrate or ''}|{req.preset or ''}|{req.trim_start or ''}|{req.trim_end or ''}"
+    existing = await task_manager.find_active_duplicate(dedup_key)
+    if existing:
+        return {
+            "success": True,
+            "task_id": existing["id"],
+            "deduplicated": True,
+            "message": "Reutilizando tarea activa para este mismo formato.",
+        }
+
     task_id = str(uuid.uuid4())
-    await task_manager.create_task(task_id, req.model_dump())
+    await task_manager.create_task(task_id, req.model_dump(), dedup_key=dedup_key)
     background_tasks.add_task(process_media_pipeline, task_id, req)
     return {
         "success": True,
         "task_id": task_id,
+        "deduplicated": False,
         "message": "Tarea encolada correctamente.",
     }
 
 
+@router.get("/tasks/{task_id}")
+async def get_task_status(task_id: str):
+    """Return latest known state of a task (used for SSE reconnect / recovery)."""
+    task = await task_manager.get_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Tarea no encontrada o expirada.")
+    return {
+        "id": task.get("id"),
+        "status": task.get("status"),
+        "progress": task.get("progress"),
+        "speed": task.get("speed"),
+        "eta": task.get("eta"),
+        "step": task.get("step"),
+        "message": task.get("message"),
+        "filename": task.get("filename"),
+        "file_size": task.get("file_size"),
+        "sha256": task.get("sha256"),
+        "validation": task.get("validation"),
+        "error": task.get("error"),
+        "error_code": task.get("error_code"),
+        "diagnostic": task.get("diagnostic"),
+    }
+
+
+@router.post("/tasks/{task_id}/cancel")
+async def cancel_task_endpoint(task_id: str):
+    """Cancel an in-flight download/transcoding task."""
+    task = await task_manager.cancel_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Tarea no encontrada.")
+    return {"success": True, "task_id": task_id, "status": task.get("status")}
+
+
 @router.get("/progress/{task_id}")
 async def get_progress_sse(task_id: str):
-    """Server-Sent Events endpoint streaming real-time task status & percentages."""
+    """Server-Sent Events endpoint streaming real-time task status, heartbeats & validation metadata."""
     async def event_generator():
         async for data in task_manager.subscribe(task_id):
+            if data.get("heartbeat"):
+                yield ": heartbeat\n\n"
+                continue
             clean_data = {
                 "id": data.get("id"),
                 "status": data.get("status"),
@@ -342,10 +428,14 @@ async def get_progress_sse(task_id: str):
                 "message": data.get("message"),
                 "filename": data.get("filename"),
                 "file_size": data.get("file_size"),
+                "sha256": data.get("sha256"),
+                "validation": data.get("validation"),
                 "error": data.get("error"),
+                "error_code": data.get("error_code"),
+                "diagnostic": data.get("diagnostic"),
             }
             yield f"data: {json.dumps(clean_data)}\n\n"
-            if data.get("status") in ("completed", "failed"):
+            if data.get("status") in ("completed", "failed", "cancelled", "not_found"):
                 break
 
     return StreamingResponse(
@@ -361,28 +451,42 @@ async def get_progress_sse(task_id: str):
 
 @router.get("/file/{task_id}")
 async def download_file(task_id: str):
-    """Serve the final converted file with download headers."""
+    """Serve the verified final file with path-traversal protection, Range support, and SHA-256 header."""
     task = await task_manager.get_task(task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Tarea no encontrada.")
     if task.get("status") != "completed":
-        raise HTTPException(status_code=400, detail="El archivo aún no ha terminado de procesarse.")
+        raise HTTPException(status_code=400, detail="El archivo aún no ha terminado de procesarse y validarse.")
 
-    file_path = task.get("file_path")
-    if not file_path or not Path(file_path).exists():
+    file_path_str = task.get("file_path")
+    if not file_path_str:
+        raise HTTPException(status_code=404, detail="Ruta de archivo no registrada.")
+    file_path = Path(file_path_str)
+    if not is_path_within_temp(file_path):
+        raise HTTPException(status_code=403, detail="Acceso denegado: ruta fuera del almacenamiento temporal aislado.")
+    if not file_path.exists() or file_path.stat().st_size <= 0:
         raise HTTPException(
             status_code=404,
-            detail="El archivo expiró o fue eliminado del disco efímero.",
+            detail="El archivo expiró o fue eliminado del disco efímero (STORAGE_UNAVAILABLE).",
         )
+
+    await task_manager.update_task(task_id, delivered_count=int(task.get("delivered_count") or 0) + 1)
 
     filename = task.get("filename", "download")
     guessed_mime, _ = mimetypes.guess_type(filename)
     media_type = guessed_mime or "application/octet-stream"
+    headers = {
+        "Cache-Control": "no-store",
+        "Accept-Ranges": "bytes",
+    }
+    if task.get("sha256"):
+        headers["X-File-SHA256"] = str(task["sha256"])
+
     return FileResponse(
         path=file_path,
         filename=filename,
         media_type=media_type,
-        headers={"Cache-Control": "no-store"},
+        headers=headers,
     )
 
 
@@ -748,17 +852,18 @@ async def remove_watermark_inpaint(req: WatermarkInpaintRequest, background_task
 
 @router.get("/health")
 async def health_check():
-    """Return system status, yt-dlp version, JS runtimes, active cookies and ffmpeg availability."""
-    import yt_dlp
+    """Return verified runtime capabilities (yt-dlp, EJS, Deno/Node, FFmpeg/FFprobe, PO Token) and cookies status."""
     session = inspect_cookies_file(COOKIES_FILE)
+    runtime = probe_runtime_capabilities()
     return {
         "status": "online",
-        "version": "3.1.0",
-        "yt_dlp_version": yt_dlp.version.__version__,
-        "js_runtimes": list(detect_js_runtimes().keys()),
-        "ffmpeg": get_ffmpeg_path(),
+        "version": "4.0.0",
+        "yt_dlp_version": runtime["yt_dlp_version"],
+        "js_runtimes": runtime["working_js_runtime_names"],
+        "runtime": runtime,
+        "ffmpeg": runtime["ffmpeg"]["path"],
         "cookies_loaded": session["loaded"] and session["valid_format"],
         "authenticated_platforms": session["authenticated_platforms"],
         "last_diagnostic": get_last_diagnostic(),
-        "platform": "vVideosdownloaderPro v3.1.0 Core API",
+        "platform": "vVideosdownloaderPro v4.0.0 Verified Media Engine",
     }

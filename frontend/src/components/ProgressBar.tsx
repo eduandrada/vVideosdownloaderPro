@@ -18,32 +18,43 @@ interface ProgressBarProps {
   progressData: TaskProgress | null;
   downloadError: string | null;
   onReset: () => void;
+  onCancel?: () => void;
 }
 
-export function ProgressBar({ progressData, downloadError, onReset }: ProgressBarProps) {
+export function ProgressBar({ progressData, downloadError, onReset, onCancel }: ProgressBarProps) {
   if (!progressData && !downloadError) return null;
 
   const status = progressData?.status || (downloadError ? "failed" : "queued");
   const progressPct = progressData?.progress ?? 0;
   const isCompleted = status === "completed";
-  const isFailed = status === "failed" || !!downloadError;
+  const isFailed = status === "failed" || status === "cancelled" || status === "not_found" || !!downloadError;
 
-  // Step indicators
+  // Transactional v4.0.0 step indicators
   const steps = [
-    { id: "queued", label: "Encolado" },
-    { id: "downloading", label: "Descargando Stream" },
-    { id: "transcoding", label: "Transcodificando FFmpeg" },
-    { id: "completed", label: "Listo para Descargar" }
+    { id: "downloading", label: "Descargando" },
+    { id: "converting", label: "Unión / FFmpeg" },
+    { id: "validating", label: "Validando FFprobe" },
+    { id: "completed", label: "Verificado" }
   ];
 
   const getStepIndex = () => {
     switch (status) {
-      case "queued": return 0;
-      case "analyzing": return 0;
-      case "downloading": return 1;
-      case "transcoding": return 2;
-      case "completed": return 3;
-      default: return 0;
+      case "queued":
+      case "received":
+      case "analyzing":
+      case "analyzing_format":
+      case "downloading":
+        return 0;
+      case "merging":
+      case "transcoding":
+      case "converting":
+        return 1;
+      case "validating":
+        return 2;
+      case "completed":
+        return 3;
+      default:
+        return 0;
     }
   };
 
@@ -81,11 +92,22 @@ export function ProgressBar({ progressData, downloadError, onReset }: ProgressBa
           </div>
         </div>
 
-        {/* Live Percentage Badge */}
+        {/* Live Percentage Badge + Cancel Button */}
         {!isFailed && (
-          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/5 border border-white/10 text-sm font-semibold text-cyan-300">
-            <Zap className="w-4 h-4 text-cyan-400" />
-            <span>{Math.round(progressPct)}%</span>
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/5 border border-white/10 text-sm font-semibold text-cyan-300">
+              <Zap className="w-4 h-4 text-cyan-400" />
+              <span>{Math.round(progressPct)}%</span>
+            </div>
+            {!isCompleted && onCancel && (
+              <button
+                type="button"
+                onClick={onCancel}
+                className="px-3 py-1.5 rounded-full bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-xs font-semibold text-red-300 transition"
+              >
+                Cancelar
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -150,39 +172,64 @@ export function ProgressBar({ progressData, downloadError, onReset }: ProgressBa
         </div>
       )}
 
-      {/* Completed State Actions */}
+      {/* Completed State Actions + FFprobe Verification Summary */}
       {isCompleted && (
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-2xl bg-emerald-500/[0.06] border border-emerald-500/20">
-          <div className="flex items-center gap-2.5 text-xs sm:text-sm text-emerald-300">
-            <FileCheck className="w-5 h-5 text-emerald-400 flex-shrink-0" />
-            <span className="font-medium truncate max-w-xs sm:max-w-md">
-              {progressData?.filename || "Archivo descargado"}
-            </span>
-            {progressData?.file_size ? (
-              <span className="text-gray-400 text-xs">
-                ({(progressData.file_size / (1024 * 1024)).toFixed(1)} MB)
+        <div className="space-y-3 p-4 rounded-2xl bg-emerald-500/[0.06] border border-emerald-500/20">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5 text-xs sm:text-sm text-emerald-300 min-w-0">
+              <FileCheck className="w-5 h-5 text-emerald-400 flex-shrink-0" />
+              <span className="font-medium truncate max-w-xs sm:max-w-md">
+                {progressData?.filename || "Archivo descargado"}
               </span>
-            ) : null}
+              {progressData?.file_size ? (
+                <span className="text-gray-400 text-xs flex-shrink-0">
+                  ({(progressData.file_size / (1024 * 1024)).toFixed(2)} MB)
+                </span>
+              ) : null}
+            </div>
+
+            <div className="flex items-center gap-2.5 w-full sm:w-auto">
+              <a
+                href={getApiUrl(`/api/file/${progressData?.id}`)}
+                download={progressData?.filename || "download"}
+                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white text-xs font-semibold shadow-lg shadow-emerald-500/20 transition active:scale-95"
+              >
+                <Download className="w-4 h-4" />
+                <span>Descargar archivo</span>
+              </a>
+              <button
+                type="button"
+                onClick={onReset}
+                className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 hover:text-white transition"
+                title="Procesar otro enlace"
+              >
+                <RotateCcw className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2.5 w-full sm:w-auto">
-            <a
-              href={getApiUrl(`/api/file/${progressData?.id}`)}
-              download={progressData?.filename || "download"}
-              className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white text-xs font-semibold shadow-lg shadow-emerald-500/20 transition active:scale-95"
-            >
-              <Download className="w-4 h-4" />
-              <span>Descargar de nuevo</span>
-            </a>
-            <button
-              type="button"
-              onClick={onReset}
-              className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 hover:text-white transition"
-              title="Procesar otro enlace"
-            >
-              <RotateCcw className="w-4 h-4" />
-            </button>
-          </div>
+          {progressData?.validation && (
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-emerald-500/15 text-[11px] text-gray-300">
+              <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 font-semibold">
+                ✓ Integridad verificada ({progressData.validation.probe_tool})
+              </span>
+              {progressData.validation.width && progressData.validation.height && (
+                <span>{progressData.validation.width}×{progressData.validation.height}</span>
+              )}
+              {progressData.validation.vcodec && (
+                <span>Video: <code className="text-cyan-300">{progressData.validation.vcodec}</code></span>
+              )}
+              {progressData.validation.acodec && (
+                <span>Audio: <code className="text-cyan-300">{progressData.validation.acodec}</code></span>
+              )}
+              {progressData.validation.duration > 0 && (
+                <span>Duración: {progressData.validation.duration}s</span>
+              )}
+              {progressData.sha256 && (
+                <span className="text-gray-400 font-mono">SHA-256: {progressData.sha256.slice(0, 12)}…</span>
+              )}
+            </div>
+          )}
         </div>
       )}
 

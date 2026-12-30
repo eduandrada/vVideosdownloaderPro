@@ -26,12 +26,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="vVideosdownloaderPro v3.1.0 API",
+    title="vVideosdownloaderPro v4.0.0 API",
     description=(
-        "Motor multimedia de alto rendimiento para descarga, transcodificación FFmpeg "
-        "y eliminación de marcas de agua. Desarrollado por Eduardo Andrada / Catamarca."
+        "Motor híbrido de extracción, transcodificación FFmpeg y descarga verificable (FFprobe + SHA-256). "
+        "Desarrollado por Eduardo Andrada / Catamarca."
     ),
-    version="3.1.0",
+    version="4.0.0",
     lifespan=lifespan,
 )
 
@@ -87,8 +87,8 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 @app.get("/")
 def read_root():
     return {
-        "service": "vVideosdownloaderPro v3.1.0 Media Engine",
-        "version": "3.1.0",
+        "service": "vVideosdownloaderPro v4.0.0 Verified Media Engine",
+        "version": "4.0.0",
         "developer": "Eduardo Andrada / Catamarca",
         "status": "active",
         "docs": "/docs",

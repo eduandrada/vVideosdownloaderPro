@@ -11,8 +11,11 @@ export interface VideoFormat {
   height: number;
   fps: number;
   ext: string;
+  vcodec?: string;
+  acodec?: string;
   size_mb: number | null;
   has_audio: boolean;
+  needs_merge?: boolean;
   note: string;
   url?: string | null;
 }
@@ -56,9 +59,37 @@ export interface MediaMetadata {
   suggested_mode?: "video" | "audio" | "image";
 }
 
+export interface MediaValidationReport {
+  valid: boolean;
+  size_bytes: number;
+  sha256?: string | null;
+  probe_tool: string;
+  container: string;
+  duration: number;
+  has_video: boolean;
+  has_audio: boolean;
+  vcodec?: string | null;
+  acodec?: string | null;
+  width?: number | null;
+  height?: number | null;
+}
+
 export interface TaskProgress {
   id: string;
-  status: "queued" | "analyzing" | "downloading" | "transcoding" | "completed" | "failed" | "not_found";
+  status:
+    | "queued"
+    | "received"
+    | "analyzing"
+    | "analyzing_format"
+    | "downloading"
+    | "merging"
+    | "transcoding"
+    | "converting"
+    | "validating"
+    | "completed"
+    | "cancelled"
+    | "failed"
+    | "not_found";
   progress: number;
   speed?: string;
   eta?: string;
@@ -66,7 +97,10 @@ export interface TaskProgress {
   message?: string;
   filename?: string;
   file_size?: number;
+  sha256?: string | null;
+  validation?: MediaValidationReport | null;
   error?: string | null;
+  error_code?: string | null;
 }
 
 export interface DownloadOptions {

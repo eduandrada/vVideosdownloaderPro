@@ -215,7 +215,7 @@ export function useMediaDownloader() {
     };
   }, [url, analyzeUrl]);
 
-  // Shared SSE progress subscription helper (eliminates duplication)
+  // Shared SSE progress subscription helper with automatic reconnect & /api/tasks recovery
   const subscribeToTask = useCallback((
     taskId: string,
     fallbackFilename: string,
@@ -227,55 +227,96 @@ export function useMediaDownloader() {
       eventSourceRef.current.close();
     }
 
-    const es = new EventSource(getApiUrl(`/api/progress/${taskId}`));
-    eventSourceRef.current = es;
+    let reconnectAttempts = 0;
+    const maxReconnects = 3;
 
-    es.onmessage = (event) => {
-      try {
-        const data: TaskProgress = JSON.parse(event.data);
-        setProgressData(data);
+    const handleTerminal = (data: TaskProgress, es: EventSource) => {
+      if (data.status === "completed") {
+        es.close();
+        setIsDownloading(false);
+        try {
+          confetti({
+            particleCount: 90,
+            spread: 75,
+            origin: { y: 0.6 },
+            colors: confettiColors
+          });
+        } catch {}
 
-        if (data.status === "completed") {
-          es.close();
-          setIsDownloading(false);
+        const link = document.createElement("a");
+        link.href = getApiUrl(`/api/file/${taskId}`);
+        link.setAttribute("download", data.filename || fallbackFilename);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
 
-          try {
-            confetti({
-              particleCount: 90,
-              spread: 75,
-              origin: { y: 0.6 },
-              colors: confettiColors
-            });
-          } catch {}
-
-          const link = document.createElement("a");
-          link.href = getApiUrl(`/api/file/${taskId}`);
-          link.setAttribute("download", data.filename || fallbackFilename);
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-
-          // On iOS/Android Safari/Chrome, scroll to the completed card so the manual download button is always visible.
-          const tracker = document.getElementById("progress-tracker");
-          if (tracker) {
-            tracker.scrollIntoView({ behavior: "smooth", block: "center" });
-          }
-        } else if (data.status === "failed") {
-          es.close();
-          setIsDownloading(false);
-          setDownloadError(data.error || fallbackError);
+        const tracker = document.getElementById("progress-tracker");
+        if (tracker) {
+          tracker.scrollIntoView({ behavior: "smooth", block: "center" });
         }
-      } catch (e) {
-        console.error("SSE parse error", e);
+        return true;
       }
+      if (data.status === "failed" || data.status === "cancelled" || data.status === "not_found") {
+        es.close();
+        setIsDownloading(false);
+        setDownloadError(data.error || data.message || fallbackError);
+        return true;
+      }
+      return false;
     };
 
-    es.onerror = () => {
-      es.close();
-      setIsDownloading(false);
-      setDownloadError("Se perdió la conexión de progreso con el servidor.");
+    const connect = () => {
+      const es = new EventSource(getApiUrl(`/api/progress/${taskId}`));
+      eventSourceRef.current = es;
+
+      es.onmessage = (event) => {
+        try {
+          reconnectAttempts = 0;
+          const data: TaskProgress = JSON.parse(event.data);
+          setProgressData(data);
+          handleTerminal(data, es);
+        } catch (e) {
+          console.error("SSE parse error", e);
+        }
+      };
+
+      es.onerror = async () => {
+        es.close();
+        // Recover latest state via REST before deciding to reconnect or fail
+        try {
+          const latest = await apiFetch<TaskProgress>(`/api/tasks/${taskId}`, { timeoutMs: 8000 });
+          setProgressData(latest);
+          if (handleTerminal(latest, es)) return;
+        } catch {
+          // Proceed to bounded SSE reconnect
+        }
+
+        if (reconnectAttempts < maxReconnects) {
+          reconnectAttempts += 1;
+          setTimeout(connect, 1500 * reconnectAttempts);
+        } else {
+          setIsDownloading(false);
+          setDownloadError("Se perdió la conexión de progreso con el servidor tras 3 intentos de reconexión.");
+        }
+      };
     };
+
+    connect();
   }, []);
+
+  const cancelActiveTask = useCallback(async () => {
+    if (!activeTaskId) return;
+    try {
+      await apiFetch(`/api/tasks/${activeTaskId}/cancel`, { method: "POST", timeoutMs: 8000 });
+    } catch {
+      // Ignore network errors on cancel
+    } finally {
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+      }
+      setIsDownloading(false);
+    }
+  }, [activeTaskId]);
 
   // Start Download and connect to SSE stream
   const startDownload = useCallback(async (options: DownloadOptions) => {
@@ -385,6 +426,7 @@ export function useMediaDownloader() {
     pasteFromClipboard,
     analyzeUrl,
     startDownload,
+    cancelActiveTask,
     processWatermark,
     autoPasteNotification,
     resetAll

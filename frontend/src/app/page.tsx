@@ -33,6 +33,7 @@ export default function Home() {
     pasteFromClipboard,
     analyzeUrl,
     startDownload,
+    cancelActiveTask,
     processWatermark,
     autoPasteNotification,
     resetAll
@@ -57,7 +58,7 @@ export default function Home() {
           {/* Badge */}
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.04] border border-white/10 text-xs font-semibold text-cyan-300 mb-4 sm:mb-6 shadow-sm">
             <Sparkles className="w-3.5 h-3.5 text-cyan-400 animate-spin" />
-            <span>vVideosdownloaderPro v3.1.0 • Ultra Fast Engine</span>
+            <span>vVideosdownloaderPro v4.0.0 • Motor Híbrido Verificable</span>
           </div>
 
           {/* Title */}
@@ -110,6 +111,7 @@ export default function Home() {
           progressData={progressData}
           downloadError={downloadError}
           onReset={resetAll}
+          onCancel={cancelActiveTask}
         />
 
         {/* Media Results Card */}
