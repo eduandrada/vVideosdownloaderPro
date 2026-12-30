@@ -1,10 +1,37 @@
 import asyncio
+import os
 import re
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
 from config import TEMP_DIR, get_ffmpeg_path
+
+# Cap FFmpeg threads so transcoding never freezes the host OS/browser (override via FFMPEG_THREADS)
+_DEFAULT_THREADS = str(max(1, min(4, (os.cpu_count() or 2) // 2)))
+FFMPEG_THREADS = os.getenv("FFMPEG_THREADS", _DEFAULT_THREADS).strip() or _DEFAULT_THREADS
+
+# Active FFmpeg subprocess registry for instant cancellation (no orphan CPU hogs)
+_ACTIVE_PROCESSES: Dict[str, asyncio.subprocess.Process] = {}
+
+
+def kill_active_ffmpeg(task_id: str) -> bool:
+    """Immediately terminate an active FFmpeg subprocess for a cancelled task."""
+    proc = _ACTIVE_PROCESSES.pop(task_id, None)
+    if proc and proc.returncode is None:
+        try:
+            proc.kill()
+            return True
+        except Exception:
+            pass
+    return False
+
+
+# Modern video codecs that remux losslessly into MP4 with -c:v copy (0% CPU re-encoding!)
+_MP4_COPY_VIDEO_CODECS = {"h264", "avc1", "hevc", "h265", "vp9", "av1", "av01"}
+_MP4_COPY_AUDIO_CODECS = {"aac", "mp3", "mp4a", ""}
 
 
 def sanitize_filename(name: str) -> str:
@@ -36,41 +63,66 @@ async def run_ffmpeg_command(
     cmd: list[str],
     total_duration: float = 0,
     progress_callback: Optional[Callable[[float, str], Any]] = None,
+    task_id: Optional[str] = None,
 ) -> tuple[int, str]:
-    """Execute ffmpeg as an async subprocess and parse stderr for progress percentage."""
+    """
+    Execute ffmpeg as an async subprocess with BELOW_NORMAL priority on Windows,
+    bounded CPU threads, real-time CR/LF progress parsing, and instant cancellation support.
+    """
     ffmpeg_exe = get_ffmpeg_path()
-    full_cmd = [ffmpeg_exe, "-y"] + cmd
+    full_cmd = [ffmpeg_exe, "-y", "-hide_banner"] + cmd
+
+    extra_kwargs: Dict[str, Any] = {}
+    if sys.platform == "win32":
+        extra_kwargs["creationflags"] = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x00004000)
 
     process = await asyncio.create_subprocess_exec(
         *full_cmd,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        **extra_kwargs,
     )
+    if task_id:
+        _ACTIVE_PROCESSES[task_id] = process
 
-    stderr_output: list[str] = []
+    stderr_chunks: list[str] = []
     time_regex = re.compile(r"time=(\d+):(\d+):(\d+\.\d+)")
+    buf = ""
+    last_reported_pct = -1.0
 
-    while True:
+    try:
         assert process.stderr is not None
-        line = await process.stderr.readline()
-        if not line:
-            break
-        text = line.decode("utf-8", errors="replace")
-        stderr_output.append(text)
+        while True:
+            raw = await process.stderr.read(512)
+            if not raw:
+                break
+            text = raw.decode("utf-8", errors="replace")
+            stderr_chunks.append(text)
+            buf += text
 
-        if progress_callback and total_duration > 0:
-            match = time_regex.search(text)
-            if match:
-                hours, mins, secs = match.groups()
-                current_secs = float(hours) * 3600 + float(mins) * 60 + float(secs)
-                pct = min(100.0, max(0.0, (current_secs / total_duration) * 100.0))
-                if asyncio.iscoroutinefunction(progress_callback):
-                    await progress_callback(pct, f"Transcodificando: {pct:.1f}%")
-                else:
-                    progress_callback(pct, f"Transcodificando: {pct:.1f}%")
+            # FFmpeg writes progress separated by \r (not \n), so split on both!
+            if "\r" in buf or "\n" in buf:
+                parts = re.split(r"[\r\n]+", buf)
+                buf = parts.pop() if parts else ""
+                if progress_callback and total_duration > 0:
+                    for line in parts:
+                        match = time_regex.search(line)
+                        if match:
+                            hours, mins, secs = match.groups()
+                            current_secs = float(hours) * 3600 + float(mins) * 60 + float(secs)
+                            pct = min(99.0, max(0.0, (current_secs / total_duration) * 100.0))
+                            if pct - last_reported_pct >= 1.5 or last_reported_pct < 0:
+                                last_reported_pct = pct
+                                if asyncio.iscoroutinefunction(progress_callback):
+                                    await progress_callback(pct, f"FFmpeg: {pct:.0f}%")
+                                else:
+                                    progress_callback(pct, f"FFmpeg: {pct:.0f}%")
 
-    await process.wait()
-    return process.returncode, "".join(stderr_output)
+        await process.wait()
+        return process.returncode, "".join(stderr_chunks)
+    finally:
+        if task_id:
+            _ACTIVE_PROCESSES.pop(task_id, None)
 
 
 async def get_video_dimensions(input_path: Path) -> tuple[int, int]:
@@ -132,6 +184,7 @@ class MediaConverter:
         start_time: Optional[float] = None,
         end_time: Optional[float] = None,
         progress_callback: Optional[Callable] = None,
+        task_id: Optional[str] = None,
     ) -> Path:
         """Convert input file to specified audio format with ID3 metadata & cover embedding."""
         fmt = (output_format or "mp3").lower()
@@ -169,7 +222,7 @@ class MediaConverter:
                 cmd.extend(["-metadata", f"album_artist={author}"])
 
         if fmt == "mp3":
-            cmd.extend(["-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-c:a", "libmp3lame", "-b:a", safe_bitrate, "-threads", "0"])
+            cmd.extend(["-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-c:a", "libmp3lame", "-b:a", safe_bitrate, "-threads", FFMPEG_THREADS])
             if has_thumbnail:
                 cmd.extend(["-map", "0:a:0?", "-map", "1:0", "-c:v", "mjpeg", "-id3v2_version", "3"])
                 cmd.extend(["-metadata:s:v", "title=Album cover", "-metadata:s:v", "comment=Cover (front)"])
@@ -197,7 +250,7 @@ class MediaConverter:
 
         cmd.append(str(output_file))
 
-        code, err = await run_ffmpeg_command(cmd, total_duration=duration, progress_callback=progress_callback)
+        code, err = await run_ffmpeg_command(cmd, total_duration=duration, progress_callback=progress_callback, task_id=task_id)
         if code != 0 or not output_file.exists():
             raise RuntimeError(f"Ffmpeg audio error (code {code}): {err[-400:]}")
 
@@ -212,8 +265,9 @@ class MediaConverter:
         end_time: Optional[float] = None,
         duration_estimate: float = 0,
         progress_callback: Optional[Callable] = None,
+        task_id: Optional[str] = None,
     ) -> Path:
-        """Convert, trim, remux or compress video to requested format and size constraint."""
+        """Convert, trim, remux or compress video — prioritizing zero-CPU stream copy whenever possible."""
         fmt = (output_format or "mp4").lower()
         base_name = input_path.stem
         output_file = TEMP_DIR / f"{base_name}_converted.{fmt}"
@@ -225,18 +279,35 @@ class MediaConverter:
         has_trim = (start_time is not None and start_time > 0) or (end_time is not None and end_time > 0)
         has_preset = target_preset in ("discord_25mb", "whatsapp_16mb")
 
-        # Fast zero-loss stream copy when input is already H.264/AAC MP4 and no edits requested
-        if fmt == "mp4" and not has_trim and not has_preset and input_path.suffix.lower() == ".mp4":
+        # Fast zero-loss, ~0% CPU stream copy for MP4 when no trim/size-preset is requested!
+        # Supports H.264, HEVC, VP9, AV1 natively in MP4 without software re-encoding.
+        if fmt == "mp4" and not has_trim and not has_preset:
             vcodec, acodec = await _probe_codecs(input_path)
-            if vcodec == "h264" and (acodec == "aac" or acodec == ""):
-                copy_cmd = [
-                    "-i", str(input_path),
-                    "-map", "0:v:0", "-map", "0:a:0?",
-                    "-c", "copy",
-                    "-movflags", "+faststart",
-                    str(output_file),
-                ]
-                code, _ = await run_ffmpeg_command(copy_cmd, total_duration=duration, progress_callback=progress_callback)
+            if vcodec in _MP4_COPY_VIDEO_CODECS:
+                if acodec in _MP4_COPY_AUDIO_CODECS:
+                    copy_cmd = [
+                        "-i", str(input_path),
+                        "-map", "0:v:0", "-map", "0:a:0?",
+                        "-c", "copy",
+                        "-movflags", "+faststart",
+                        str(output_file),
+                    ]
+                else:
+                    # Copy video stream with 0% CPU and only transcode tiny audio track (e.g. opus -> aac)
+                    copy_cmd = [
+                        "-i", str(input_path),
+                        "-map", "0:v:0", "-map", "0:a:0?",
+                        "-c:v", "copy",
+                        "-c:a", "aac", "-b:a", "192k", "-threads", FFMPEG_THREADS,
+                        "-movflags", "+faststart",
+                        str(output_file),
+                    ]
+                code, _ = await run_ffmpeg_command(
+                    copy_cmd,
+                    total_duration=duration,
+                    progress_callback=progress_callback,
+                    task_id=task_id,
+                )
                 if code == 0 and output_file.exists() and output_file.stat().st_size > 0:
                     return output_file
 
@@ -252,7 +323,7 @@ class MediaConverter:
         if fmt == "gif":
             cmd.extend([
                 "-vf", "fps=15,scale=480:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse",
-                "-loop", "0",
+                "-loop", "0", "-threads", FFMPEG_THREADS,
             ])
         elif has_preset and duration > 0:
             target_mb = 24.0 if target_preset == "discord_25mb" else 15.0
@@ -267,42 +338,42 @@ class MediaConverter:
                 "-maxrate", f"{int(video_kbits * 1.3)}k",
                 "-bufsize", f"{int(video_kbits * 2)}k",
                 "-c:a", "aac", "-b:a", "96k",
-                "-preset", "veryfast", "-threads", "0",
+                "-preset", "superfast", "-threads", FFMPEG_THREADS,
                 "-movflags", "+faststart",
             ])
         elif fmt == "webm":
             cmd.extend([
                 "-map", "0:v:0", "-map", "0:a:0?",
                 "-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0",
-                "-deadline", "good", "-cpu-used", "4", "-row-mt", "1", "-threads", "0",
+                "-deadline", "realtime", "-cpu-used", "5", "-row-mt", "1", "-threads", FFMPEG_THREADS,
                 "-c:a", "libopus", "-b:a", "128k",
             ])
         elif fmt == "avi":
             cmd.extend([
                 "-map", "0:v:0", "-map", "0:a:0?",
-                "-c:v", "mpeg4", "-qscale:v", "3", "-threads", "0",
+                "-c:v", "mpeg4", "-qscale:v", "3", "-threads", FFMPEG_THREADS,
                 "-c:a", "libmp3lame", "-b:a", "192k",
             ])
         elif fmt == "mov":
             cmd.extend([
                 "-map", "0:v:0", "-map", "0:a:0?",
                 "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "22", "-threads", "0",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "superfast", "-crf", "22", "-threads", FFMPEG_THREADS,
                 "-c:a", "aac", "-b:a", "192k",
                 "-movflags", "+faststart",
             ])
-        else:  # mp4
+        else:  # mp4 fallback when trim/incompatible codec requires transcoding
             cmd.extend([
                 "-map", "0:v:0", "-map", "0:a:0?",
                 "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "22", "-threads", "0",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "superfast", "-crf", "22", "-threads", FFMPEG_THREADS,
                 "-c:a", "aac", "-b:a", "192k",
                 "-movflags", "+faststart",
             ])
 
         cmd.append(str(output_file))
 
-        code, err = await run_ffmpeg_command(cmd, total_duration=duration, progress_callback=progress_callback)
+        code, err = await run_ffmpeg_command(cmd, total_duration=duration, progress_callback=progress_callback, task_id=task_id)
         if code != 0 or not output_file.exists():
             raise RuntimeError(f"Ffmpeg video error (code {code}): {err[-400:]}")
 
@@ -360,7 +431,7 @@ class MediaConverter:
             "-map", "0:v:0", "-map", "0:a:0?",
             "-vf", f"{delogo_filter},scale=trunc(iw/2)*2:trunc(ih/2)*2",
             "-c:v", "libx264", "-pix_fmt", "yuv420p",
-            "-preset", "veryfast", "-crf", "19", "-threads", "0",
+            "-preset", "superfast", "-crf", "19", "-threads", FFMPEG_THREADS,
             "-c:a", "copy",
             "-movflags", "+faststart",
             str(output_file),

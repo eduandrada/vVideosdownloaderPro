@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from config import COOKIES_FILE, MAX_COOKIES_SIZE_BYTES, USER_AGENT_FILE, detect_js_runtimes, get_ffmpeg_path, is_safe_public_url
-from services.converter import converter, sanitize_filename
+from services.converter import converter, kill_active_ffmpeg, sanitize_filename
 from services.diagnostics import classify_raw_error
 from services.extractor import ExtractionError, extractor, get_last_diagnostic
 from services.runtime_probe import probe_runtime_capabilities
@@ -288,6 +288,7 @@ async def process_media_pipeline(task_id: str, req: DownloadRequest):
                     start_time=req.trim_start,
                     end_time=req.trim_end,
                     progress_callback=tc_cb,
+                    task_id=task_id,
                 )
                 final_filename = f"{clean_title}.{target_fmt}"
             else:
@@ -300,6 +301,7 @@ async def process_media_pipeline(task_id: str, req: DownloadRequest):
                     end_time=req.trim_end,
                     duration_estimate=effective_duration,
                     progress_callback=tc_cb,
+                    task_id=task_id,
                 )
                 final_filename = f"{clean_title}.{target_fmt}"
 
@@ -403,7 +405,8 @@ async def get_task_status(task_id: str):
 
 @router.post("/tasks/{task_id}/cancel")
 async def cancel_task_endpoint(task_id: str):
-    """Cancel an in-flight download/transcoding task."""
+    """Cancel an in-flight download/transcoding task and immediately kill active FFmpeg."""
+    kill_active_ffmpeg(task_id)
     task = await task_manager.cancel_task(task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Tarea no encontrada.")
