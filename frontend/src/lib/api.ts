@@ -1,5 +1,5 @@
 /**
- * vVideosdownloaderPro v2 API Client
+ * vVideosdownloaderPro v4.0.0 API Client
  * Connects directly to FastAPI backend (bypassing Next.js proxy rewrite issues like ECONNRESET)
  * with automatic fallback and bulletproof error parsing.
  */
@@ -188,7 +188,7 @@ export async function apiFetch<T = unknown>(
 
     if (res.status === 404) {
       if (usingLocal) {
-        errorMessage = `Ruta no encontrada (404) en Motor Local (${directUrl}). Verifica que sea el backend de vVideosdownloaderPro v3.1.0 en el puerto 8000.`;
+        errorMessage = `Ruta no encontrada (404) en Motor Local (${directUrl}). Verifica que sea el backend de vVideosdownloaderPro v4.0.0 en el puerto 8000.`;
       } else {
         errorMessage = `Ruta no encontrada (404) en ${directUrl}. Revisa la URL del backend en "Anti-Bloqueos" (no agregues /api al final).`;
       }
