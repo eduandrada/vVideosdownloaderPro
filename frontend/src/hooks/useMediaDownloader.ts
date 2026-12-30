@@ -54,6 +54,8 @@ export function useMediaDownloader() {
   const lastClipboardUrlRef = useRef<string>("");
   const autoLoadedQueryRef = useRef<boolean>(false);
 
+  const autoDownloadPresetRef = useRef<string | null>(null);
+
   // Cleanup event source on unmount
   useEffect(() => {
     return () => {
@@ -95,13 +97,15 @@ export function useMediaDownloader() {
     }
   }, [url]);
 
-  // Auto-load URL passed via ?url= query parameter (used by the browser extension)
+  // Auto-load URL passed via ?url= query parameter (and optional ?autodl=fast720|best|mp3 from extension)
   useEffect(() => {
     if (autoLoadedQueryRef.current || typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const initialUrl = params.get("url")?.trim();
+    const autodl = params.get("autodl")?.trim() || null;
     if (initialUrl && (initialUrl.startsWith("http://") || initialUrl.startsWith("https://"))) {
       autoLoadedQueryRef.current = true;
+      autoDownloadPresetRef.current = autodl;
       const cleanUrl = sanitizeMediaUrl(initialUrl);
       // Remove dirty ?url= query parameter from browser address bar
       try {
@@ -349,6 +353,43 @@ export function useMediaDownloader() {
       setDownloadError(msg);
     }
   }, [subscribeToTask]);
+
+  // Trigger instant 1-click download when opened from the in-page extension button (?autodl=...)
+  useEffect(() => {
+    const autoPreset = autoDownloadPresetRef.current;
+    if (!autoPreset || !metadata) return;
+    autoDownloadPresetRef.current = null;
+    const timer = window.setTimeout(() => {
+      if (autoPreset === "mp3") {
+        void startDownload({
+          url: metadata.canonical_url || url,
+          mode: "audio",
+          output_format: "mp3",
+          bitrate: "320k",
+          title: metadata.title,
+          uploader: metadata.uploader,
+          duration: metadata.duration,
+          thumbnail: metadata.thumbnail,
+        });
+      } else if (metadata.video_formats.length > 0) {
+        const picked =
+          autoPreset === "fast720"
+            ? metadata.video_formats.find((v) => v.height <= 720 && v.ext === "mp4") || metadata.video_formats[0]
+            : metadata.video_formats[0];
+        void startDownload({
+          url: metadata.canonical_url || url,
+          mode: "video",
+          format_id: picked.format_id,
+          output_format: "mp4",
+          title: metadata.title,
+          uploader: metadata.uploader,
+          duration: metadata.duration,
+          thumbnail: metadata.thumbnail,
+        });
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [metadata, url, startDownload]);
 
   // Process Watermark Removal (Delogo or AI Inpainting)
   const processWatermark = useCallback(async (params: {

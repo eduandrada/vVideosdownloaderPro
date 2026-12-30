@@ -79,6 +79,49 @@ export function MediaCard({
     return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
   };
 
+  // Quick 1-click SaveFrom-style selector state
+  const defaultQuickChoice = (() => {
+    if (metadata.suggested_mode === "audio" || metadata.video_formats.length === 0) {
+      return "audio:mp3:320k";
+    }
+    const fast720 = metadata.video_formats.find((v) => v.height <= 720 && v.ext === "mp4");
+    const picked = fast720 || metadata.video_formats[0];
+    return `video:${picked.format_id}`;
+  })();
+  const [quickChoice, setQuickChoice] = useState<string>(defaultQuickChoice);
+
+  const handleQuickDownload = () => {
+    if (quickChoice.startsWith("audio:")) {
+      const [, ext = "mp3", bitrate = "320k"] = quickChoice.split(":");
+      onStartDownload({
+        url: metadata.canonical_url || url,
+        mode: "audio",
+        output_format: ext,
+        bitrate,
+        title: metadata.title,
+        uploader: metadata.uploader,
+        duration: metadata.duration,
+        thumbnail: metadata.thumbnail,
+      });
+    } else {
+      const formatId = quickChoice.replace(/^video:/, "");
+      onStartDownload({
+        url: metadata.canonical_url || url,
+        mode: "video",
+        format_id: formatId || selectedVideoFormat?.format_id,
+        output_format: "mp4",
+        title: metadata.title,
+        uploader: metadata.uploader,
+        duration: metadata.duration,
+        thumbnail: metadata.thumbnail,
+      });
+    }
+    setTimeout(() => {
+      const el = document.getElementById("progress-tracker");
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 120);
+  };
+
   const handleDownload = (mode: "video" | "audio" | "image", formatId?: string) => {
     const options: DownloadOptions = {
       url: metadata.canonical_url || url,
@@ -216,6 +259,46 @@ export function MediaCard({
               <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
               Video con Audio
             </span>
+          </div>
+
+          {/* SaveFrom-Style Instant 1-Click Download Bar */}
+          <div className="mt-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-2.5 rounded-2xl bg-emerald-500/[0.07] border border-emerald-500/25">
+            <select
+              value={quickChoice}
+              onChange={(e) => setQuickChoice(e.target.value)}
+              className="flex-1 bg-black/60 border border-white/15 rounded-xl px-3 py-2.5 text-xs font-semibold text-white focus:outline-none focus:border-emerald-400"
+              aria-label="Selector de descarga rápida"
+            >
+              {metadata.video_formats.map((vf) => (
+                <option key={`q-${vf.format_id}-${vf.ext}`} value={`video:${vf.format_id}`} className="bg-[#0B0D16] text-white">
+                  MP4 {vf.quality_label}{vf.size_mb ? ` (~${vf.size_mb} MB)` : ""}{vf.has_audio ? " ⚡ Rápido" : ""}
+                </option>
+              ))}
+              <option value="audio:mp3:320k" className="bg-[#0B0D16] text-white">
+                🎵 Audio MP3 320kbps (Studio Master)
+              </option>
+              <option value="audio:m4a:160k" className="bg-[#0B0D16] text-white">
+                🎵 Audio M4A Nativo (Ultra Rápido)
+              </option>
+            </select>
+            <button
+              type="button"
+              disabled={isDownloading}
+              onClick={handleQuickDownload}
+              className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-black font-extrabold text-xs sm:text-sm shadow-lg shadow-emerald-500/25 transition active:scale-95 disabled:opacity-50 whitespace-nowrap"
+            >
+              {isDownloading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Descargando...</span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-4 h-4" />
+                  <span>Descargar Ahora</span>
+                </>
+              )}
+            </button>
           </div>
         </div>
       </div>
