@@ -6,7 +6,10 @@ import {
   Cpu, 
   ShieldCheck, 
   Scissors, 
-  AlertCircle 
+  AlertCircle,
+  Home as HomeIcon,
+  Download as DownloadIcon,
+  ClipboardPaste
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { HeroInput } from "@/components/HeroInput";
@@ -58,7 +61,7 @@ export default function Home() {
           {/* Badge */}
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.04] border border-white/10 text-xs font-semibold text-cyan-300 mb-4 sm:mb-6 shadow-sm">
             <Sparkles className="w-3.5 h-3.5 text-cyan-400 animate-spin" />
-            <span>vVideosdownloaderPro v5.1.0 • Automático & Encriptado</span>
+            <span>vVideosdownloaderPro v5.2.0 • App Móvil & PC</span>
           </div>
 
           {/* Title */}
@@ -212,7 +215,49 @@ export default function Home() {
       />
 
       {/* Footer */}
-      <Footer />
+      <div className="pb-20 sm:pb-0">
+        <Footer />
+      </div>
+
+      {/* Native-App Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="Navegación móvil"
+        className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#090A0F]/95 backdrop-blur-xl border-t border-white/10 px-4 pt-2 pb-safe"
+      >
+        <div className="grid grid-cols-3 gap-2 max-w-md mx-auto pb-1">
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+            className="flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-cyan-300 active:bg-white/10 transition"
+          >
+            <HomeIcon className="w-5 h-5" />
+            <span className="text-[10px] font-semibold">Inicio</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (progressData) {
+                const el = document.getElementById("progress-tracker");
+                if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+              } else {
+                void pasteFromClipboard();
+              }
+            }}
+            className="flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-emerald-300 active:bg-white/10 transition"
+          >
+            {progressData ? <DownloadIcon className="w-5 h-5" /> : <ClipboardPaste className="w-5 h-5" />}
+            <span className="text-[10px] font-semibold">{progressData ? "Descarga" : "Pegar"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsSettingsOpen(true)}
+            className="flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-gray-300 active:bg-white/10 transition"
+          >
+            <ShieldCheck className="w-5 h-5 text-violet-400" />
+            <span className="text-[10px] font-semibold">Ajustes</span>
+          </button>
+        </div>
+      </nav>
     </div>
   );
 }

@@ -199,18 +199,20 @@ export function ProgressBar({ progressData, downloadError, onReset, onCancel }: 
 
       {/* Completed State Actions + FFprobe Verification Summary */}
       {isCompleted && (
-        <div className="space-y-3 p-4 rounded-2xl bg-emerald-500/[0.06] border border-emerald-500/20">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="flex items-center gap-2.5 text-xs sm:text-sm text-emerald-300 min-w-0">
-              <FileCheck className="w-5 h-5 text-emerald-400 flex-shrink-0" />
-              <span className="font-medium truncate max-w-xs sm:max-w-md">
-                {progressData?.filename || "Archivo descargado"}
-              </span>
-              {progressData?.file_size ? (
-                <span className="text-gray-400 text-xs flex-shrink-0">
-                  ({(progressData.file_size / (1024 * 1024)).toFixed(2)} MB)
-                </span>
-              ) : null}
+        <div className="space-y-3 p-4 rounded-2xl bg-emerald-500/[0.06] border border-emerald-500/20 overflow-hidden">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start sm:items-center gap-2.5 text-xs sm:text-sm text-emerald-300 min-w-0 w-full sm:flex-1">
+              <FileCheck className="w-5 h-5 text-emerald-400 flex-shrink-0 mt-0.5 sm:mt-0" />
+              <div className="min-w-0 flex-1">
+                <p className="font-medium truncate">
+                  {progressData?.filename || "Archivo descargado"}
+                </p>
+                {progressData?.file_size ? (
+                  <p className="text-gray-400 text-[11px] mt-0.5">
+                    Tamaño real: {(progressData.file_size / (1024 * 1024)).toFixed(2)} MB
+                  </p>
+                ) : null}
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">

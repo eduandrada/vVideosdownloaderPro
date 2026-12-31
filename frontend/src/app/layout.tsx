@@ -22,7 +22,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "vVideosdownloaderPro v5.1.0 - Motor Automático Verificable",
+  title: "vVideosdownloaderPro v5.2.0 - App Móvil & PC",
   description: "Desarrollado por Eduardo Andrada / Catamarca / FastAPI, yt-dlp, FFmpeg & Next.js. Descarga y transcodifica videos 4K, audios en 320kbps y elimina marcas de agua.",
   authors: [{ name: "Eduardo Andrada (Catamarca)", url: "https://github.com/eduandrada/vVideosdownloaderPro" }],
   keywords: [

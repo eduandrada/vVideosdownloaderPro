@@ -56,7 +56,7 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
                 vVideos<span className="text-gradient">downloaderPro</span>
               </span>
               <span className="hidden xs:inline-block sm:inline-block px-1.5 py-0.5 rounded-full bg-violet-500/20 text-cyan-300 border border-violet-500/30 text-[9px] sm:text-[10px] font-bold tracking-wider uppercase flex-shrink-0">
-                v5.1.0
+                v5.2.0
               </span>
             </div>
           </div>

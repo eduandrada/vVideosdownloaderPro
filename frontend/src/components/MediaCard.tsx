@@ -422,12 +422,12 @@ export function MediaCard({
                 </div>
 
                 {/* Preset Compression */}
-                <div className="flex items-center gap-3">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
                   <span className="text-xs text-gray-400 font-medium">Compresión:</span>
                   <select
                     value={selectedPreset}
                     onChange={(e) => setSelectedPreset(e.target.value)}
-                    className="bg-black/60 border border-white/10 text-xs rounded-xl px-3 py-1.5 text-gray-200 focus:outline-none focus:border-cyan-400"
+                    className="w-full sm:w-auto bg-black/60 border border-white/10 text-xs rounded-xl px-3 py-2 text-gray-200 focus:outline-none focus:border-cyan-400"
                   >
                     <option value="none">Calidad Máxima (Sin límite)</option>
                     <option value="discord_25mb">Discord (&lt; 25 MB)</option>

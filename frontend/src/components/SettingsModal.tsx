@@ -180,6 +180,15 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     }
   };
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -237,29 +246,44 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="w-full max-w-xl glass-panel-glow rounded-3xl p-6 sm:p-8 border border-white/10 relative max-h-[90vh] overflow-y-auto">
-        {/* Close Button */}
-        <button
-          type="button"
-          onClick={onClose}
-          className="absolute top-5 right-5 p-2 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 transition"
-        >
-          <X className="w-5 h-5" />
-        </button>
-
-        {/* Modal Header */}
-        <div className="flex items-center gap-3 mb-6">
-          <div className="p-3 rounded-2xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-            <ShieldCheck className="w-6 h-6" />
-          </div>
-          <div>
-            <h3 className="text-xl font-bold text-white">Configuración vVideosdownloaderPro v5.1.0</h3>
-            <p className="text-xs text-gray-400 mt-0.5">
-              Motor Híbrido Inteligente • Bóveda Encriptada (AES)
-            </p>
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full sm:max-w-xl bg-[#0D101B] sm:glass-panel-glow rounded-t-3xl sm:rounded-3xl border-t sm:border border-white/15 relative max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
+      >
+        {/* Sticky Mobile App Header (Close button ALWAYS visible and easy to tap!) */}
+        <div className="sticky top-0 z-20 bg-[#0D101B]/95 backdrop-blur-xl border-b border-white/10 px-5 pt-3 pb-3.5 sm:px-7 sm:pt-5 sm:pb-4 flex-shrink-0">
+          <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mb-3 sm:hidden" />
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="p-2.5 rounded-2xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 flex-shrink-0">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-xl font-bold text-white truncate">
+                  vVideosdownloaderPro v5.2.0
+                </h3>
+                <p className="text-[11px] text-gray-400 truncate">
+                  Motor Híbrido Inteligente • Bóveda Encriptada (AES)
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Cerrar configuración"
+              className="flex items-center justify-center min-w-[44px] min-h-[44px] rounded-2xl bg-white/10 hover:bg-white/20 border border-white/15 text-white transition active:scale-95 flex-shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
         </div>
+
+        {/* Scrollable Body */}
+        <div className="overflow-y-auto px-5 py-5 sm:px-7 sm:py-6 pb-safe">
 
         {/* Automatic vs Manual Mode Toggle */}
         <div className="p-1.5 rounded-2xl bg-black/50 border border-white/10 grid grid-cols-2 gap-1.5 mb-5">
@@ -367,18 +391,18 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             Para YouTube 4K sin bloqueos de IP de datacenter en PC, ejecuta <code className="text-emerald-300">Iniciar_Motor_Local.bat</code> y selecciona <strong>Motor Local PC</strong>.
           </p>
 
-          <div className="flex gap-2">
+          <div className="flex flex-col sm:flex-row gap-2">
             <input
               type="text"
               value={apiUrlInput}
               onChange={(e) => setApiUrlInput(e.target.value)}
               placeholder="https://vvideosdownloaderpro-1.onrender.com"
-              className="flex-1 bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-cyan-400/60 font-mono"
+              className="w-full sm:flex-1 bg-black/50 border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-cyan-400/60 font-mono min-w-0"
             />
             <button
               type="button"
               onClick={handleSaveApiUrl}
-              className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs transition active:scale-95 flex-shrink-0"
+              className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-bold text-xs transition active:scale-95 flex-shrink-0 min-h-[42px]"
             >
               {saveUrlSuccess ? "¡Guardado!" : "Guardar & Probar"}
             </button>
@@ -583,6 +607,15 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               vVideosdownloaderPro soporta la variable de entorno <code className="text-cyan-300 bg-white/5 px-1 py-0.5 rounded">PROXY_POOL</code> con IPs separadas por comas. El motor selecciona una IP aleatoria por petición para distribuir el tráfico y prevenir limitaciones de cuota.
             </p>
           </div>
+          {/* Mobile-friendly Bottom Close Button */}
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full py-3 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-sm transition active:scale-95 mt-2"
+          >
+            Listo / Cerrar
+          </button>
+        </div>
         </div>
       </div>
     </div>

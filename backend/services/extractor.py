@@ -606,8 +606,8 @@ class MediaExtractor:
         audio_formats: List[Dict[str, Any]] = []
         image_formats: List[Dict[str, Any]] = []
 
-        # 1. Process Video Formats (preferring highest resolution & watermark-free)
-        seen_res = set()
+        # 1. Process Video Formats (prefer H.264/avc1 at same resolution for 100% iPhone/WhatsApp playback & 0-CPU remux)
+        seen_res: Dict[Tuple[int, int, str, bool], int] = {}
         for f in raw_formats:
             vcodec = f.get("vcodec") or "none"
             acodec = f.get("acodec") or "none"
@@ -620,7 +620,7 @@ class MediaExtractor:
 
             is_watermarked = "watermark" in format_note.lower() and "no" not in format_note.lower()
 
-            if vcodec != "none" and height and height >= 144:
+            if vcodec != "none" and height and height >= 144 and not is_watermarked:
                 badge = f"{height}p"
                 if height >= 2160:
                     badge = f"4K Ultra HD{' 60fps' if fps >= 50 else ''}"
@@ -636,23 +636,31 @@ class MediaExtractor:
                 size_mb = round(filesize / (1024 * 1024), 1) if filesize else None
 
                 has_audio = acodec != "none"
+                vcodec_short = vcodec.split(".")[0].lower()
+                is_h264 = vcodec_short in ("avc1", "h264")
                 unique_key = (height, 60 if fps >= 50 else 30, ext, has_audio)
-                if unique_key not in seen_res and not is_watermarked:
-                    seen_res.add(unique_key)
-                    video_formats.append({
-                        "format_id": format_id,
-                        "quality_label": badge,
-                        "height": height,
-                        "fps": fps,
-                        "ext": ext,
-                        "vcodec": vcodec.split(".")[0],
-                        "acodec": acodec.split(".")[0] if has_audio else "none",
-                        "size_mb": size_mb,
-                        "has_audio": has_audio,
-                        "needs_merge": not has_audio,
-                        "note": format_note or ext.upper(),
-                        "url": f.get("url") if has_audio else None,
-                    })
+                entry = {
+                    "format_id": format_id,
+                    "quality_label": badge,
+                    "height": height,
+                    "fps": fps,
+                    "ext": ext,
+                    "vcodec": vcodec_short,
+                    "acodec": acodec.split(".")[0] if has_audio else "none",
+                    "size_mb": size_mb,
+                    "has_audio": has_audio,
+                    "needs_merge": not has_audio,
+                    "note": format_note or ext.upper(),
+                    "url": f.get("url") if has_audio else None,
+                }
+                if unique_key not in seen_res:
+                    seen_res[unique_key] = len(video_formats)
+                    video_formats.append(entry)
+                elif is_h264:
+                    # Replace non-H.264 (e.g. AV1/VP9) with H.264 at the exact same resolution for universal mobile playback
+                    prev_idx = seen_res[unique_key]
+                    if video_formats[prev_idx].get("vcodec") not in ("avc1", "h264"):
+                        video_formats[prev_idx] = entry
 
         if not video_formats:
             for f in raw_formats:

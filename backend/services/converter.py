@@ -29,8 +29,9 @@ def kill_active_ffmpeg(task_id: str) -> bool:
     return False
 
 
-# Modern video codecs that remux losslessly into MP4 with -c:v copy (0% CPU re-encoding!)
-_MP4_COPY_VIDEO_CODECS = {"h264", "avc1", "hevc", "h265", "vp9", "av1", "av01"}
+# Only H.264 (avc1) remuxes with 100% universal playback on iPhone Photos, WhatsApp, Android & PC.
+# AV1/VP9 cause black-screen playback on iOS WhatsApp & older iPhones, so they transcode fast to H.264.
+_MP4_COPY_VIDEO_CODECS = {"h264", "avc1"}
 _MP4_COPY_AUDIO_CODECS = {"aac", "mp3", "mp4a", ""}
 
 
@@ -362,11 +363,12 @@ class MediaConverter:
                 "-c:a", "aac", "-b:a", "192k",
                 "-movflags", "+faststart",
             ])
-        else:  # mp4 fallback when trim/incompatible codec requires transcoding
+        else:  # mp4 fallback (AV1/VP9 -> universal H.264 High@4.1 yuv420p for 100% iPhone/WhatsApp playback)
             cmd.extend([
                 "-map", "0:v:0", "-map", "0:a:0?",
                 "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "superfast", "-crf", "22", "-threads", FFMPEG_THREADS,
+                "-c:v", "libx264", "-profile:v", "high", "-level", "4.1",
+                "-pix_fmt", "yuv420p", "-preset", "superfast", "-crf", "22", "-threads", FFMPEG_THREADS,
                 "-c:a", "aac", "-b:a", "192k",
                 "-movflags", "+faststart",
             ])
