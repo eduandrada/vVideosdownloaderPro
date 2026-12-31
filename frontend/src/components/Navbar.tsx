@@ -43,19 +43,19 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
   }, []);
 
   return (
-    <header className="w-full fixed top-0 left-0 z-40 px-safe sm:px-8 pt-safe pb-2 sm:py-4">
-      <div className="max-w-7xl mx-auto flex items-center justify-between bg-[#090A0F]/85 backdrop-blur-xl rounded-2xl px-3.5 sm:px-5 py-2.5 sm:py-3 border border-white/10 shadow-xl">
+    <header className="w-full fixed top-0 left-0 z-40 px-3 sm:px-8 pt-safe pb-2 sm:py-4">
+      <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 bg-[#090A0F]/90 backdrop-blur-xl rounded-2xl px-3 sm:px-5 py-2.5 sm:py-3 border border-white/10 shadow-xl">
         {/* Brand Logo */}
-        <div className="flex items-center gap-2.5 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-violet-600 via-indigo-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-violet-500/30 flex-shrink-0">
             <Zap className="w-4 h-4 sm:w-5 sm:h-5 text-white fill-white" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-1.5 sm:gap-2">
-              <span className="font-black text-base sm:text-xl tracking-tight text-white whitespace-nowrap">
+              <span className="font-black text-sm sm:text-xl tracking-tight text-white truncate">
                 vVideos<span className="text-gradient">downloaderPro</span>
               </span>
-              <span className="px-1.5 py-0.5 rounded-full bg-violet-500/20 text-cyan-300 border border-violet-500/30 text-[10px] font-bold tracking-widest uppercase">
+              <span className="hidden xs:inline-block sm:inline-block px-1.5 py-0.5 rounded-full bg-violet-500/20 text-cyan-300 border border-violet-500/30 text-[9px] sm:text-[10px] font-bold tracking-wider uppercase flex-shrink-0">
                 v5.0.1
               </span>
             </div>
@@ -63,7 +63,7 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
         </div>
 
         {/* Right Controls */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-3 flex-shrink-0">
           {/* Status Badge */}
           <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/[0.03] border border-white/5 text-xs text-gray-300">
             <span
@@ -92,12 +92,13 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
           <button
             type="button"
             onClick={onOpenSettings}
-            className="flex items-center gap-1.5 sm:gap-2 px-3 py-2 sm:px-3.5 sm:py-1.5 min-h-[40px] rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-gray-200 hover:text-white transition shadow-sm active:scale-95"
+            className="flex items-center gap-1.5 sm:gap-2 px-2.5 py-2 sm:px-3.5 sm:py-1.5 min-h-[38px] rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-gray-200 hover:text-white transition shadow-sm active:scale-95 whitespace-nowrap"
             title="Ajustes Anti-Bloqueos & Cookies"
           >
             <span className={`sm:hidden w-2 h-2 rounded-full flex-shrink-0 ${isLive ? "bg-emerald-400" : "bg-amber-400"}`} />
             <ShieldCheck className="w-4 h-4 text-cyan-400 flex-shrink-0" />
-            <span className="text-[11px] sm:text-xs">Anti-Bloqueos</span>
+            <span className="sm:hidden text-[11px]">Ajustes</span>
+            <span className="hidden sm:inline text-xs">Anti-Bloqueos</span>
           </button>
         </div>
       </div>

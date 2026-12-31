@@ -112,14 +112,16 @@ export function InstallPluginCard({ compact = false }: { compact?: boolean }) {
           </span>
         )}
 
-        <a
-          href="/vVideosdownloaderPro-extension.zip"
-          download="vVideosdownloaderPro-extension.zip"
-          className="flex-1 md:flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 hover:from-violet-500 hover:to-cyan-400 text-white font-bold text-xs shadow-lg shadow-cyan-500/20 active:scale-95 transition min-h-[42px] whitespace-nowrap"
-        >
-          <Download className="w-4 h-4" />
-          <span>Descargar Plugin (.zip)</span>
-        </a>
+        {device === "desktop" && (
+          <a
+            href="/vVideosdownloaderPro-extension.zip"
+            download="vVideosdownloaderPro-extension.zip"
+            className="flex-1 md:flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 hover:from-violet-500 hover:to-cyan-400 text-white font-bold text-xs shadow-lg shadow-cyan-500/20 active:scale-95 transition min-h-[42px] whitespace-nowrap"
+          >
+            <Download className="w-4 h-4" />
+            <span>Descargar Plugin (.zip)</span>
+          </a>
+        )}
       </div>
     </div>
   );

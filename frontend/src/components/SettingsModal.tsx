@@ -266,26 +266,26 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
           <button
             type="button"
             onClick={() => handleSwitchMode("auto")}
-            className={`py-2.5 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+            className={`py-2.5 px-2.5 sm:px-3 rounded-xl text-xs font-bold transition flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 ${
               engineMode === "auto"
                 ? "bg-gradient-to-r from-violet-600 to-cyan-500 text-white shadow-lg shadow-cyan-500/20"
                 : "text-gray-400 hover:text-white hover:bg-white/5"
             }`}
           >
             <span>⚡ Automático</span>
-            <span className="text-[10px] opacity-80">(Recomendado)</span>
+            <span className="text-[10px] opacity-80">Recomendado</span>
           </button>
           <button
             type="button"
             onClick={() => handleSwitchMode("manual")}
-            className={`py-2.5 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+            className={`py-2.5 px-2.5 sm:px-3 rounded-xl text-xs font-bold transition flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 ${
               engineMode === "manual"
                 ? "bg-white/15 text-white border border-white/20"
                 : "text-gray-400 hover:text-white hover:bg-white/5"
             }`}
           >
             <span>⚙️ Manual</span>
-            <span className="text-[10px] opacity-80">(Avanzado)</span>
+            <span className="text-[10px] opacity-80">Avanzado</span>
           </button>
         </div>
 

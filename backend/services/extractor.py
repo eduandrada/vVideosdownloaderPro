@@ -855,8 +855,10 @@ class MediaExtractor:
                 "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
             )
         else:
+            # Prefer H.264 + AAC MP4 so videos play natively in iPhone Photos, Android & WhatsApp with 0-CPU remux
             ydl_opts["format"] = (
                 "best[format_id*=no-watermark]/"
+                "bestvideo[ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a]/"
                 "bestvideo[ext=mp4]+bestaudio[ext=m4a]/"
                 "bestvideo+bestaudio/"
                 "best[ext=mp4]/best"
