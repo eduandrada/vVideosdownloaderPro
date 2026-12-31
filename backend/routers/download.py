@@ -856,7 +856,7 @@ async def health_check():
     runtime = probe_runtime_capabilities()
     return {
         "status": "online",
-        "version": "5.0.1",
+        "version": "5.1.0",
         "yt_dlp_version": runtime["yt_dlp_version"],
         "js_runtimes": runtime["working_js_runtime_names"],
         "runtime": runtime,
@@ -865,5 +865,5 @@ async def health_check():
         "cookies_encrypted": bool(session.get("encrypted")),
         "authenticated_platforms": session["authenticated_platforms"],
         "last_diagnostic": get_last_diagnostic(),
-        "platform": "vVideosdownloaderPro v5.0.1 Auto-Hybrid Verified Engine",
+        "platform": "vVideosdownloaderPro v5.1.0 Auto-Hybrid Verified Engine",
     }

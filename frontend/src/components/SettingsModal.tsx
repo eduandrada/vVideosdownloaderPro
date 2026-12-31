@@ -254,7 +254,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="text-xl font-bold text-white">Configuración vVideosdownloaderPro v5.0.1</h3>
+            <h3 className="text-xl font-bold text-white">Configuración vVideosdownloaderPro v5.1.0</h3>
             <p className="text-xs text-gray-400 mt-0.5">
               Motor Híbrido Inteligente • Bóveda Encriptada (AES)
             </p>
