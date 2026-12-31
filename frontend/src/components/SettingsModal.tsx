@@ -102,23 +102,37 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     }
   }
 
-  const checkHealth = useCallback(() => {
-    apiFetch<HealthData>("/api/health", { timeoutMs: 8000 })
-      .then((data) => setHealth(data))
-      .catch(() => setHealth({ status: "offline" }));
-    apiFetch<{ success: boolean; session: CookieSessionReport; last_diagnostic?: LastDiagnostic }>("/api/cookies/status", { timeoutMs: 8000 })
+  const checkHealth = useCallback((signal?: AbortSignal) => {
+    apiFetch<HealthData>("/api/health", { timeoutMs: 8000, signal })
       .then((data) => {
+        if (!signal?.aborted) setHealth(data);
+      })
+      .catch(() => {
+        if (!signal?.aborted) setHealth({ status: "offline" });
+      });
+    apiFetch<{ success: boolean; session: CookieSessionReport; last_diagnostic?: LastDiagnostic }>("/api/cookies/status", { timeoutMs: 8000, signal })
+      .then((data) => {
+        if (signal?.aborted) return;
         setSessionReport(data.session);
         if (data.last_diagnostic) setLastDiagnostic(data.last_diagnostic);
       })
-      .catch(() => setSessionReport(null));
+      .catch(() => {
+        if (!signal?.aborted) setSessionReport(null);
+      });
   }, []);
 
   useEffect(() => {
-    if (isOpen) {
-      checkHealth();
-      probeLocalEngine().then(setLocalEngineDetected).catch(() => setLocalEngineDetected(false));
-    }
+    if (!isOpen) return;
+    const ac = new AbortController();
+    checkHealth(ac.signal);
+    probeLocalEngine()
+      .then((ok) => {
+        if (!ac.signal.aborted) setLocalEngineDetected(ok);
+      })
+      .catch(() => {
+        if (!ac.signal.aborted) setLocalEngineDetected(false);
+      });
+    return () => ac.abort();
   }, [isOpen, checkHealth]);
 
   const handleSwitchMode = async (mode: EngineMode) => {
@@ -249,14 +263,14 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/85 sm:backdrop-blur-md"
     >
       <div
         onClick={(e) => e.stopPropagation()}
         className="w-full sm:max-w-xl bg-[#0D101B] sm:glass-panel-glow rounded-t-3xl sm:rounded-3xl border-t sm:border border-white/15 relative max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
       >
-        {/* Sticky Mobile App Header (Close button ALWAYS visible and easy to tap!) */}
-        <div className="sticky top-0 z-20 bg-[#0D101B]/95 backdrop-blur-xl border-b border-white/10 px-5 pt-3 pb-3.5 sm:px-7 sm:pt-5 sm:pb-4 flex-shrink-0">
+        {/* Sticky Mobile App Header (zero backdrop-blur lag on iOS Safari for instant close!) */}
+        <div className="sticky top-0 z-20 bg-[#0D101B] border-b border-white/10 px-5 pt-3 pb-3.5 sm:px-7 sm:pt-5 sm:pb-4 flex-shrink-0">
           <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mb-3 sm:hidden" />
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -276,7 +290,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               type="button"
               onClick={onClose}
               aria-label="Cerrar configuración"
-              className="flex items-center justify-center min-w-[44px] min-h-[44px] rounded-2xl bg-white/10 hover:bg-white/20 border border-white/15 text-white transition active:scale-95 flex-shrink-0"
+              className="flex items-center justify-center min-w-[44px] min-h-[44px] rounded-2xl bg-white/10 active:bg-white/25 sm:hover:bg-white/20 border border-white/15 text-white flex-shrink-0 touch-manipulation select-none"
             >
               <X className="w-5 h-5" />
             </button>

@@ -45,8 +45,8 @@ export default function Home() {
 
   return (
     <div className="relative min-h-screen bg-[#06070B] surface-grid text-gray-100 flex flex-col selection:bg-violet-500 selection:text-white">
-      {/* Dynamic Ambient Background Lights */}
-      <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
+      {/* Dynamic Ambient Background Lights (desktop only to prevent iOS Safari GPU blur lag) */}
+      <div className="hidden sm:block fixed inset-0 overflow-hidden pointer-events-none z-0">
         <div className="ambient-glow absolute top-[-10%] left-[20%] w-[550px] h-[550px] rounded-full bg-violet-600/15 blur-[120px]" />
         <div className="ambient-glow absolute top-[30%] right-[-10%] w-[500px] h-[500px] rounded-full bg-cyan-500/10 blur-[130px]" />
         <div className="ambient-glow absolute bottom-[-10%] left-[-5%] w-[600px] h-[600px] rounded-full bg-indigo-600/10 blur-[140px]" />
