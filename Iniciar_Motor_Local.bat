@@ -174,11 +174,12 @@ set "RATE_LIMIT_PER_MIN=40"
 set "MAX_TEMP_MB=2000"
 set "FFMPEG_TIMEOUT_SECONDS=240"
 
-:: Liberar puerto 8000 sin requerir admin ni idioma especifico (ESCUCHANDO/LISTENING)
-for /f "tokens=5" %%p in ('netstat -ano ^| findstr /r /c:":8000 .*[0-9]"') do (
-    if not "%%p"=="0" taskkill /F /PID %%p >nul 2>&1
+:: Liberar puerto 8000 de forma 100% confiable (independiente del idioma y sin requerir admin)
+if exist "venv\Scripts\python.exe" (
+    "venv\Scripts\python.exe" free_ports.py 8000
+) else (
+    python free_ports.py 8000
 )
-timeout /t 1 /nobreak >nul
 
 echo %C_GRN%  +==========================================================================+%C_RST%
 echo %C_GRN%%C_BLD%    MOTOR LOCAL v6.2.0 ACTIVO  -  PC + iPhone/Android en tu red Wi-Fi%C_RST%
