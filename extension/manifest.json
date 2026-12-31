@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "vVideosdownloaderPro — Detector & Descarga 1-Clic",
-  "version": "6.0.0",
+  "version": "6.1.0",
   "description": "Botón de descarga 1-clic estilo SaveFrom dentro de YouTube, Instagram, Facebook, TikTok y X, más sincronización segura de sesión.",
   "permissions": ["cookies", "tabs", "activeTab", "scripting", "storage"],
   "host_permissions": [

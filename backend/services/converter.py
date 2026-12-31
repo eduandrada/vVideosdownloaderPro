@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
@@ -88,7 +89,7 @@ async def run_ffmpeg_command(
     if task_id:
         _ACTIVE_PROCESSES[task_id] = process
 
-    stderr_chunks: list[str] = []
+    stderr_chunks: deque[str] = deque(maxlen=80)
     time_regex = re.compile(r"time=(\d+):(\d+):(\d+\.\d+)")
     buf = ""
     last_reported_pct = -1.0

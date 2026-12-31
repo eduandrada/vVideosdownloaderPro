@@ -26,6 +26,7 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
 
   useEffect(() => {
     const checkHealth = async () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       if (getEngineMode() === "auto") {
         await resolveAutoEngine();
       }
@@ -47,9 +48,19 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
         });
     };
 
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void checkHealth();
+      }
+    };
+
     void checkHealth();
-    const timer = setInterval(() => void checkHealth(), 15000);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => void checkHealth(), 30000);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   return (

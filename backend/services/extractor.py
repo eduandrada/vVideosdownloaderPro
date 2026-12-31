@@ -18,10 +18,11 @@ from services.runtime_probe import probe_runtime_capabilities
 from services.session_checker import inspect_cookies_file
 from services.url_sanitizer import extract_cache_key, sanitize_media_url
 
-# Lightweight in-memory metadata cache (TTL 5 minutes, bounded size)
+# Lightweight in-memory metadata cache (TTL 5 minutes, strictly bounded for low RAM)
 _METADATA_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _CACHE_TTL_SECONDS = 300
-_CACHE_MAX_ENTRIES = 128
+_CACHE_MAX_ENTRIES = 64
+_IS_CLOUD_LOW_RAM = os.getenv("RENDER", "").lower() == "true" or os.getenv("LOW_RAM_MODE", "0") == "1"
 
 # Last extraction diagnostic (never stores sensitive cookie values)
 _LAST_DIAGNOSTIC: Dict[str, Any] = {
@@ -280,9 +281,9 @@ class MediaExtractor:
             "socket_timeout": socket_timeout,
             "retries": retries,
             "fragment_retries": max(1, retries),
-            "concurrent_fragment_downloads": 8,
-            "http_chunk_size": 10 * 1024 * 1024,
-            "buffersize": 1024 * 1024,
+            "concurrent_fragment_downloads": 4 if _IS_CLOUD_LOW_RAM else 8,
+            "http_chunk_size": (4 if _IS_CLOUD_LOW_RAM else 10) * 1024 * 1024,
+            "buffersize": (256 if _IS_CLOUD_LOW_RAM else 1024) * 1024,
             "geo_bypass": True,
             "ffmpeg_location": get_ffmpeg_path(),
             "extractor_args": extractor_args,

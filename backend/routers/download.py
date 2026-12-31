@@ -200,8 +200,10 @@ async def analyze_url(payload: AnalyzeRequest):
 
 
 async def process_media_pipeline(task_id: str, req: DownloadRequest):
-    """Transactional v4.0.0 pipeline: format analysis -> download -> merge/convert -> FFprobe validation -> completed."""
+    """Transactional pipeline: format analysis -> download -> merge/convert -> FFprobe validation -> completed."""
     thumb_path: Optional[Path] = None
+    source_file: Optional[Path] = None
+    final_file: Optional[Path] = None
     try:
         async with task_manager.semaphore:
             if task_manager.is_cancelled(task_id):
@@ -333,6 +335,12 @@ async def process_media_pipeline(task_id: str, req: DownloadRequest):
         if thumb_path and thumb_path.exists():
             try:
                 thumb_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+        # Immediately free intermediate source file once verified final_file is ready (50% less disk/RAM pressure)
+        if source_file and final_file and source_file != final_file and final_file.exists() and source_file.exists():
+            try:
+                source_file.unlink(missing_ok=True)
             except Exception:
                 pass
 

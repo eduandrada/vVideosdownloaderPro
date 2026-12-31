@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 from config import ALLOWED_ORIGINS, APP_VERSION, TEMP_DIR, bootstrap_cookies_from_env
@@ -98,6 +99,7 @@ _cors_kwargs = {
 if "allow_private_network" in _inspect.signature(CORSMiddleware.__init__).parameters:
     _cors_kwargs["allow_private_network"] = True
 app.add_middleware(CORSMiddleware, **_cors_kwargs)
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 
 @app.middleware("http")
