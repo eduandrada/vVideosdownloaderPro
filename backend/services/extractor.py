@@ -11,9 +11,19 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import yt_dlp
 
-from config import COOKIES_FILE, TEMP_DIR, USER_AGENTS, USER_AGENT_FILE, detect_js_runtimes, get_ffmpeg_path, is_safe_public_url
+from config import (
+    COOKIES_FILE,
+    IS_CLOUD_ENV,
+    SUPPORTED_LOCAL_BROWSERS,
+    TEMP_DIR,
+    USER_AGENTS,
+    USER_AGENT_FILE,
+    detect_js_runtimes,
+    get_ffmpeg_path,
+    is_safe_public_url,
+)
 from services.cookie_vault import temporary_cookiefile, vault_exists_and_nonempty
-from services.diagnostics import classify_raw_error
+from services.diagnostics import build_diagnostic_error, classify_raw_error
 from services.runtime_probe import probe_runtime_capabilities
 from services.session_checker import inspect_cookies_file
 from services.url_sanitizer import extract_cache_key, sanitize_media_url
@@ -24,7 +34,31 @@ _CACHE_TTL_SECONDS = 300
 _CACHE_MAX_ENTRIES = 64
 _IS_CLOUD_LOW_RAM = os.getenv("RENDER", "").lower() == "true" or os.getenv("LOW_RAM_MODE", "0") == "1"
 
-# Last extraction diagnostic (never stores sensitive cookie values)
+# Optional local browser cookie source (--cookies-from-browser) for Local PC only
+_LOCAL_BROWSER_SOURCE: Optional[str] = (
+    os.getenv("YTDLP_COOKIES_BROWSER", "").strip().lower() or None
+)
+if _LOCAL_BROWSER_SOURCE not in SUPPORTED_LOCAL_BROWSERS:
+    _LOCAL_BROWSER_SOURCE = None
+
+
+def get_local_browser_source() -> Optional[str]:
+    return None if IS_CLOUD_ENV else _LOCAL_BROWSER_SOURCE
+
+
+def set_local_browser_source(browser: Optional[str]) -> Optional[str]:
+    global _LOCAL_BROWSER_SOURCE
+    if IS_CLOUD_ENV or not browser:
+        _LOCAL_BROWSER_SOURCE = None
+        return None
+    clean = browser.strip().lower()
+    _LOCAL_BROWSER_SOURCE = clean if clean in SUPPORTED_LOCAL_BROWSERS else None
+    return _LOCAL_BROWSER_SOURCE
+
+
+def _requires_instagram_auth(url: str) -> bool:
+    lower = (url or "").lower()
+    return "instagram.com/stories/" in lower or "instagram.com/s/" in lower
 _LAST_DIAGNOSTIC: Dict[str, Any] = {
     "timestamp": None,
     "status": "idle",
@@ -294,6 +328,9 @@ class MediaExtractor:
 
         if has_cookies and cookiefile_path:
             opts["cookiefile"] = cookiefile_path
+        elif include_cookies and not IS_CLOUD_ENV and _LOCAL_BROWSER_SOURCE:
+            # Local PC automatic browser cookie extraction (--cookies-from-browser)
+            opts["cookiesfrombrowser"] = (_LOCAL_BROWSER_SOURCE,)
 
         runtime_info = probe_runtime_capabilities()
         working_js = runtime_info.get("working_js_runtimes_opts") or detect_js_runtimes()
@@ -424,6 +461,28 @@ class MediaExtractor:
         resolved_url = await self.resolve_url(clean_url)
         candidates = _build_candidate_urls(resolved_url, clean_url)
         cookie_report = inspect_cookies_file(COOKIES_FILE)
+        local_browser = get_local_browser_source()
+
+        # Pre-flight auth check: avoid raw yt-dlp error on Instagram Stories when no session is configured
+        if _requires_instagram_auth(clean_url):
+            ig_authed = bool(cookie_report.get("platforms", {}).get("instagram", {}).get("authenticated"))
+            if not ig_authed and not local_browser:
+                http_status, structured = build_diagnostic_error(
+                    "AUTH_REQUIRED",
+                    detail="Instagram Stories requiere una sesión autenticada de Instagram (cookies sessionid/ds_user_id).",
+                )
+                user_msg = f"{structured['what_happened']} {structured['user_action']}"
+                diag = _record_diagnostic(
+                    status="auth_required",
+                    message=user_msg,
+                    error_code="AUTH_REQUIRED",
+                    player_client="preflight",
+                    used_cookiefile=False,
+                    cookie_file_bytes=0,
+                    proxy_configured=bool(self._get_random_proxy()),
+                )
+                diag["structured"] = structured
+                raise ExtractionError(user_msg, error_code="AUTH_REQUIRED", http_status=http_status, diagnostic=diag)
 
         def _build_attempts(cand_list: List[str], is_yt: bool) -> List[Tuple[str, bool, bool, Optional[List[str]], bool, float]]:
             # Each tuple: (url, desktop_ua, use_impersonate, youtube_clients, use_cookies, per_attempt_timeout_s)
@@ -471,8 +530,20 @@ class MediaExtractor:
                     socket_timeout=sock_timeout,
                     retries=0,
                 )
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                    return ydl.extract_info(cand_url, download=False)
+                try:
+                    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                        return ydl.extract_info(cand_url, download=False)
+                except Exception as browser_exc:
+                    # Graceful fallback if Windows browser SQLite DB is locked while browser is open
+                    if ydl_opts.get("cookiesfrombrowser") and any(
+                        tok in str(browser_exc).lower()
+                        for tok in ("could not copy", "database", "locked", "dpapi", "permission")
+                    ):
+                        print(f"[extractor] cookiesfrombrowser bloqueado ({str(browser_exc)[:90]}), reintentando sin DB local...")
+                        ydl_opts.pop("cookiesfrombrowser", None)
+                        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                            return ydl.extract_info(cand_url, download=False)
+                    raise
 
         print(
             f"[extractor] analyze url={resolved_url} | cookies_bytes={cookie_bytes} "

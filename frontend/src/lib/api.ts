@@ -138,6 +138,17 @@ export function getApiUrl(endpoint: string): string {
   return `${base}${cleanEndpoint}`;
 }
 
+export class ApiError extends Error {
+  errorCode?: string;
+  httpStatus?: number;
+  constructor(message: string, errorCode?: string, httpStatus?: number) {
+    super(message);
+    this.name = "ApiError";
+    this.errorCode = errorCode;
+    this.httpStatus = httpStatus;
+  }
+}
+
 export interface ApiFetchOptions extends RequestInit {
   timeoutMs?: number;
 }
@@ -246,7 +257,12 @@ export async function apiFetch<T = unknown>(
       errorMessage = "El motor Backend (API de Python) no está respondiendo o aún no fue creado en Render. Ve al menú Anti-Bloqueos en la barra superior para verificar o configurar la URL de tu API.";
     }
 
-    throw new Error(errorMessage);
+    const errorCode =
+      data && typeof data === "object" && "error_code" in data && typeof (data as { error_code?: unknown }).error_code === "string"
+        ? String((data as { error_code: string }).error_code)
+        : undefined;
+
+    throw new ApiError(errorMessage, errorCode, res.status);
   }
 
   return data as T;

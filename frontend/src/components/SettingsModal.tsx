@@ -68,6 +68,8 @@ interface LastDiagnostic {
 interface HealthData {
   status?: string;
   version?: string;
+  environment?: "local" | "cloud";
+  local_browser_source?: string | null;
   yt_dlp_version?: string;
   js_runtimes?: string[];
   ffmpeg?: string;
@@ -92,6 +94,8 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [saveUrlSuccess, setSaveUrlSuccess] = useState(false);
   const [localEngineDetected, setLocalEngineDetected] = useState(false);
   const [engineMode, setEngineModeState] = useState<EngineMode>("auto");
+  const [browserSource, setBrowserSource] = useState<string>("");
+  const [clearingCookies, setClearingCookies] = useState(false);
   const [prevOpen, setPrevOpen] = useState(isOpen);
 
   if (isOpen !== prevOpen) {
@@ -110,10 +114,17 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       .catch(() => {
         if (!signal?.aborted) setHealth({ status: "offline" });
       });
-    apiFetch<{ success: boolean; session: CookieSessionReport; last_diagnostic?: LastDiagnostic }>("/api/cookies/status", { timeoutMs: 8000, signal })
+    apiFetch<{
+      success: boolean;
+      environment?: "local" | "cloud";
+      local_browser_source?: string | null;
+      session: CookieSessionReport;
+      last_diagnostic?: LastDiagnostic;
+    }>("/api/cookies/status", { timeoutMs: 8000, signal })
       .then((data) => {
         if (signal?.aborted) return;
         setSessionReport(data.session);
+        setBrowserSource(data.local_browser_source || "");
         if (data.last_diagnostic) setLastDiagnostic(data.last_diagnostic);
       })
       .catch(() => {
@@ -168,6 +179,41 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     setSaveUrlSuccess(true);
     setTimeout(() => setSaveUrlSuccess(false), 2500);
     checkHealth();
+  };
+
+  const handleSelectBrowserSource = async (browser: string) => {
+    setBrowserSource(browser);
+    try {
+      const resp = await apiFetch<{ message?: string; local_browser_source?: string | null }>(
+        "/api/cookies/browser",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ browser: browser || null }),
+        }
+      );
+      setUploadStatus(resp?.message || "Preferencia de navegador guardada.");
+      checkHealth();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "No se pudo configurar el navegador.";
+      setUploadStatus(`Error: ${msg}`);
+    }
+  };
+
+  const handleClearCookies = async () => {
+    setClearingCookies(true);
+    try {
+      const resp = await apiFetch<{ message?: string }>("/api/cookies", { method: "DELETE" });
+      setUploadStatus(resp?.message || "Sesión y cookies eliminadas.");
+      setTestResult(null);
+      setBrowserSource("");
+      checkHealth();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "No se pudo limpiar la sesión.";
+      setUploadStatus(`Error: ${msg}`);
+    } finally {
+      setClearingCookies(false);
+    }
   };
 
   const handleTestCookies = async () => {
@@ -499,14 +545,24 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                       Formato Netscape: <strong className={sessionReport.valid_format ? "text-emerald-300" : "text-red-300"}>{sessionReport.valid_format ? "Válido" : "Inválido"}</strong>
                       {" • "}YouTube: <strong className={sessionReport.youtube_session_detected ? "text-emerald-300" : "text-amber-300"}>{sessionReport.youtube_session_detected ? "Sesión OK" : "Sin sesión"}</strong>
                     </span>
-                    <button
-                      type="button"
-                      disabled={testingCookies}
-                      onClick={handleTestCookies}
-                      className="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-300 text-[11px] font-semibold transition active:scale-95 disabled:opacity-50"
-                    >
-                      {testingCookies ? "Probando..." : "Probar Cookies"}
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={testingCookies}
+                        onClick={handleTestCookies}
+                        className="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-300 text-[11px] font-semibold transition active:scale-95 disabled:opacity-50"
+                      >
+                        {testingCookies ? "Probando..." : "Probar Cookies"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={clearingCookies}
+                        onClick={handleClearCookies}
+                        className="px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-400/30 text-red-300 text-[11px] font-semibold transition active:scale-95 disabled:opacity-50"
+                      >
+                        {clearingCookies ? "..." : "Limpiar sesión"}
+                      </button>
+                    </div>
                   </div>
 
                   {testResult && (
@@ -547,6 +603,45 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
           </div>
         </div>
 
+        {/* Local PC Browser Cookies Selector (--cookies-from-browser) */}
+        {health?.environment === "local" && (
+          <div className="p-4 rounded-2xl bg-violet-500/[0.06] border border-violet-500/25 space-y-2.5 mb-6">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-violet-200">
+                🖥️ Lectura directa del navegador (Motor Local PC)
+              </span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300">
+                --cookies-from-browser
+              </span>
+            </div>
+            <p className="text-[11px] text-gray-400 leading-relaxed">
+              Permite que tu Motor Local lea directamente tu sesión de Instagram Stories / YouTube sin subir cookies a la nube (si Chrome bloquea la base en Windows, usa el Plugin o Firefox/Edge).
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { id: "", label: "Desactivado" },
+                { id: "chrome", label: "Chrome" },
+                { id: "edge", label: "Edge" },
+                { id: "brave", label: "Brave" },
+                { id: "firefox", label: "Firefox" },
+              ].map((b) => (
+                <button
+                  key={b.id || "off"}
+                  type="button"
+                  onClick={() => handleSelectBrowserSource(b.id)}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition ${
+                    browserSource === b.id
+                      ? "bg-violet-500/25 border-violet-400 text-white"
+                      : "bg-black/40 border-white/10 text-gray-400 hover:text-white"
+                  }`}
+                >
+                  {b.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Cookies.txt Upload Section */}
         <div className="space-y-4">
           <div>
@@ -555,9 +650,14 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               <span>Importar Archivo cookies.txt</span>
             </h4>
             <p className="text-xs text-gray-400 mt-1 leading-relaxed">
-              Para extraer contenido privado, historias de Instagram o evitar bloqueos de YouTube en IPs de hosting, importa tus cookies en formato Netscape.{" "}
-              <strong className="text-emerald-300">Protección automática:</strong> solo se conservan dominios multimedia (YouTube, Instagram, Facebook, TikTok, X, Pinterest); cualquier otro sitio se descarta antes de guardar.
+              Para extraer historias de Instagram o contenido privado, importa tus cookies en formato Netscape.{" "}
+              <strong className="text-emerald-300">Bóveda cifrada AES:</strong> solo se conservan dominios multimedia y nunca se exponen en logs ni en la web.
             </p>
+            {health?.environment === "cloud" && (
+              <div className="mt-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-200 leading-relaxed">
+                ⚠️ <strong>Aviso de privacidad (Nube Render):</strong> evita subir cookies de cuentas personales críticas a servidores remotos; para máxima seguridad usa el <strong>Motor Local PC</strong> o una cuenta secundaria y usa <em>Limpiar sesión</em> al terminar.
+              </div>
+            )}
           </div>
 
           <label className="flex flex-col items-center justify-center p-6 border-2 border-dashed border-white/10 hover:border-cyan-400/50 rounded-2xl bg-white/[0.01] hover:bg-white/[0.03] cursor-pointer transition group">

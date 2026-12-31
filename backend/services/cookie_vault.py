@@ -95,6 +95,21 @@ def vault_exists_and_nonempty() -> tuple[bool, int]:
     return False, 0
 
 
+def clear_encrypted_cookies() -> bool:
+    """Securely overwrite and delete stored encrypted vault and any legacy plaintext cookies."""
+    removed = False
+    for target in (VAULT_FILE, COOKIES_FILE):
+        try:
+            if target.exists():
+                sz = target.stat().st_size
+                target.write_bytes(b"\x00" * min(sz, 65536))
+                target.unlink(missing_ok=True)
+                removed = True
+        except Exception:
+            pass
+    return removed
+
+
 @contextmanager
 def temporary_cookiefile() -> Iterator[Optional[str]]:
     """

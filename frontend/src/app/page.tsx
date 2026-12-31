@@ -31,6 +31,7 @@ export default function Home() {
     isAnalyzing,
     metadata,
     analysisError,
+    analysisErrorCode,
     progressData,
     isDownloading,
     downloadError,
@@ -88,24 +89,34 @@ export default function Home() {
           autoPasteNotification={autoPasteNotification}
         />
 
-        {/* Analysis Error Alert */}
+        {/* Analysis Error Alert (guided UX for AUTH_REQUIRED / cookies / datacenter blocks) */}
         {analysisError && (
-          <div className="w-full max-w-4xl mx-auto mt-6 p-4 rounded-2xl bg-red-500/[0.08] border border-red-500/20 flex items-start gap-3 text-red-200 text-xs sm:text-sm">
+          <div className="w-full max-w-4xl mx-auto mt-6 p-4 sm:p-5 rounded-2xl bg-red-500/[0.08] border border-red-500/25 flex items-start gap-3 text-red-200 text-xs sm:text-sm">
             <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
-            <div className="flex-1">
-              <p className="font-semibold text-red-300">No se pudo procesar el enlace</p>
-              <p className="mt-0.5 text-gray-300">{analysisError}</p>
-              <p className="mt-2 text-xs text-gray-400">
-                Sugerencia: Si YouTube bloquea la IP compartida de Render o el contenido es privado, abre <strong>Anti-Bloqueos</strong> para activar el <strong>Motor Local PC (0 Bloqueos)</strong> o sincronizar <code className="text-cyan-300">cookies.txt</code>.
+            <div className="flex-1 min-w-0">
+              <p className="font-semibold text-red-300">
+                {analysisErrorCode === "AUTH_REQUIRED"
+                  ? "Inicio de sesión requerido (Historia / Contenido privado)"
+                  : "No se pudo procesar el enlace"}
               </p>
-              <button
-                type="button"
-                onClick={() => setIsSettingsOpen(true)}
-                className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-300 text-xs font-semibold transition active:scale-95"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Abrir Anti-Bloqueos / Motor Local</span>
-              </button>
+              <p className="mt-1 text-gray-200 leading-relaxed">{analysisError}</p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsSettingsOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-violet-600/80 to-cyan-500/80 hover:brightness-110 text-white text-xs font-bold transition active:scale-95"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Sincronizar Automático (Motor Local / Plugin)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsSettingsOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-cyan-200 text-xs font-semibold transition active:scale-95"
+                >
+                  <span>Cargar cookies.txt manualmente</span>
+                </button>
+              </div>
             </div>
           </div>
         )}

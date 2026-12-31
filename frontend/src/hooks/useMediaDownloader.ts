@@ -3,7 +3,7 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import confetti from "canvas-confetti";
 import { MediaMetadata, TaskProgress, DownloadOptions, PlatformInfo } from "@/types/media";
-import { apiFetch, getApiUrl } from "@/lib/api";
+import { ApiError, apiFetch, getApiUrl } from "@/lib/api";
 import { sanitizeMediaUrl } from "@/lib/url";
 import { playErrorSound, playReadySound, playSuccessSound } from "@/lib/sounds";
 
@@ -43,6 +43,7 @@ export function useMediaDownloader() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [metadata, setMetadata] = useState<MediaMetadata | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [analysisErrorCode, setAnalysisErrorCode] = useState<string | null>(null);
 
   // Download Task state
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
@@ -77,6 +78,7 @@ export function useMediaDownloader() {
 
     setIsAnalyzing(true);
     setAnalysisError(null);
+    setAnalysisErrorCode(null);
     setMetadata(null);
     setProgressData(null);
     setActiveTaskId(null);
@@ -93,7 +95,9 @@ export function useMediaDownloader() {
       playReadySound();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Error inesperado al contactar con el backend.";
+      const code = err instanceof ApiError ? (err.errorCode || null) : null;
       setAnalysisError(msg);
+      setAnalysisErrorCode(code);
       playErrorSound();
     } finally {
       setIsAnalyzing(false);
@@ -450,6 +454,7 @@ export function useMediaDownloader() {
     setUrl("");
     setMetadata(null);
     setAnalysisError(null);
+    setAnalysisErrorCode(null);
     setProgressData(null);
     setActiveTaskId(null);
     setDownloadError(null);
@@ -465,6 +470,7 @@ export function useMediaDownloader() {
     isAnalyzing,
     metadata,
     analysisError,
+    analysisErrorCode,
     activeTaskId,
     progressData,
     isDownloading,

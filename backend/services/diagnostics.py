@@ -7,6 +7,14 @@ actionable diagnostic payloads without exposing sensitive cookie values.
 from typing import Any, Dict, Optional, Tuple
 
 ERROR_CATALOG: Dict[str, Dict[str, Any]] = {
+    "AUTH_REQUIRED": {
+        "http_status": 422,
+        "what_happened": "Esta publicación o historia requiere inicio de sesión autenticado (ej. Instagram Stories o contenido privado).",
+        "probable_cause": "No hay cookies activas y vigentes para esta plataforma en el motor actual.",
+        "auto_resolvable": True,
+        "user_action": "Sincroniza automáticamente con el Motor Local PC / Plugin, o carga tus cookies.txt manualmente en Anti-Bloqueos.",
+        "retryable": True,
+    },
     "YOUTUBE_JS_RUNTIME_MISSING": {
         "http_status": 503,
         "what_happened": "No se encontró un entorno JavaScript operativo (Deno o Node.js) para YouTube.",
@@ -188,6 +196,8 @@ def classify_raw_error(
         code = "YOUTUBE_JS_RUNTIME_MISSING"
     elif "ejs" in lower and ("missing" in lower or "not found" in lower):
         code = "YOUTUBE_EJS_MISSING"
+    elif "you need to log in" in lower or "login required" in lower or "cookies-from-browser" in lower or "logged-in" in lower or "instagram:story" in lower:
+        code = "AUTH_REQUIRED"
     elif "private video" in lower or "video is private" in lower:
         code = "YOUTUBE_VIDEO_PRIVATE"
     elif "requested format is not available" in lower or "format is not available" in lower:

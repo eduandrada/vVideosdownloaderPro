@@ -13,11 +13,11 @@ from fastapi import APIRouter, BackgroundTasks, File, Header, HTTPException, Upl
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from config import APP_VERSION, COOKIES_FILE, MAX_COOKIES_SIZE_BYTES, USER_AGENT_FILE, is_safe_public_url
+from config import APP_VERSION, COOKIES_FILE, IS_CLOUD_ENV, MAX_COOKIES_SIZE_BYTES, SUPPORTED_LOCAL_BROWSERS, USER_AGENT_FILE, is_safe_public_url
 from services.converter import converter, kill_active_ffmpeg, sanitize_filename
-from services.cookie_vault import save_encrypted_cookies
+from services.cookie_vault import clear_encrypted_cookies, save_encrypted_cookies
 from services.diagnostics import classify_raw_error
-from services.extractor import ExtractionError, extractor, get_last_diagnostic
+from services.extractor import ExtractionError, extractor, get_last_diagnostic, get_local_browser_source, set_local_browser_source
 from services.runtime_probe import probe_runtime_capabilities
 from services.session_checker import filter_and_deduplicate_netscape_cookies, inspect_cookies_file
 from services.task_manager import task_manager
@@ -620,11 +620,60 @@ async def test_cookies_endpoint():
 
 @router.get("/cookies/status")
 async def cookies_status():
-    """Return per-platform session status and last extraction diagnostic without exposing cookie values."""
+    """Return per-platform session status, environment mode, and last diagnostic without exposing cookie values."""
     return {
         "success": True,
+        "environment": "cloud" if IS_CLOUD_ENV else "local",
+        "local_browser_source": get_local_browser_source(),
+        "supported_browsers": list(SUPPORTED_LOCAL_BROWSERS),
         "session": inspect_cookies_file(COOKIES_FILE),
         "last_diagnostic": get_last_diagnostic(),
+    }
+
+
+@router.delete("/cookies")
+async def delete_cookies(x_admin_token: Optional[str] = Header(default=None)):
+    """Securely wipe the encrypted cookie vault and reset browser cookie source."""
+    required_token = os.getenv("COOKIES_ADMIN_TOKEN", "").strip()
+    if required_token and x_admin_token != required_token:
+        raise HTTPException(status_code=403, detail="Token de administración inválido.")
+
+    removed = clear_encrypted_cookies()
+    set_local_browser_source(None)
+    if USER_AGENT_FILE.exists():
+        try:
+            USER_AGENT_FILE.unlink(missing_ok=True)
+        except Exception:
+            pass
+    return {
+        "success": True,
+        "removed": removed,
+        "message": "Sesión y bóveda de cookies eliminadas de forma segura.",
+        "session": inspect_cookies_file(COOKIES_FILE),
+    }
+
+
+class BrowserCookiesRequest(BaseModel):
+    browser: Optional[str] = None  # "chrome", "edge", "brave", "firefox", or None to disable
+
+
+@router.post("/cookies/browser")
+async def configure_local_browser_cookies(payload: BrowserCookiesRequest):
+    """Enable or disable yt-dlp --cookies-from-browser when running on Local PC."""
+    if IS_CLOUD_ENV:
+        raise HTTPException(
+            status_code=400,
+            detail="La lectura directa del navegador (--cookies-from-browser) solo está disponible en el Motor Local PC.",
+        )
+    selected = set_local_browser_source(payload.browser)
+    return {
+        "success": True,
+        "local_browser_source": selected,
+        "message": (
+            f"Lectura automática activada para {selected.capitalize()} (con fallback seguro si la base está bloqueada)."
+            if selected
+            else "Lectura directa de navegador desactivada."
+        ),
     }
 
 
@@ -852,6 +901,8 @@ async def health_check():
     return {
         "status": "online",
         "version": APP_VERSION,
+        "environment": "cloud" if IS_CLOUD_ENV else "local",
+        "local_browser_source": get_local_browser_source(),
         "yt_dlp_version": runtime["yt_dlp_version"],
         "js_runtimes": runtime["working_js_runtime_names"],
         "runtime": runtime,

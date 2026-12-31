@@ -1,4 +1,5 @@
 const DEFAULT_API_URL = "https://vvideosdownloaderpro-1.onrender.com";
+const LOCAL_API_URL = "http://127.0.0.1:8000";
 const DEFAULT_WEB_URL = "https://vvideosdownloaderpro.onrender.com";
 
 const PLATFORMS = [
@@ -188,9 +189,27 @@ async function renderSessionStatuses(apiAuthedSet) {
   }
 }
 
+async function detectBestApiUrl(savedUrl) {
+  // Auto-detect Local PC Engine first so extension & web app stay 100% in sync!
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 900);
+    const resp = await fetch(`${LOCAL_API_URL}/api/health`, { signal: ctrl.signal });
+    clearTimeout(timer);
+    if (resp.ok) return LOCAL_API_URL;
+  } catch {
+    // Local engine offline -> fall back to saved or Render cloud
+  }
+  return (savedUrl || DEFAULT_API_URL).trim().replace(/\/+$/, "").replace(/\/api$/i, "");
+}
+
 async function init() {
   const stored = await chrome.storage.sync.get(["apiUrl"]);
-  document.getElementById("api-url").value = stored.apiUrl || DEFAULT_API_URL;
+  const resolvedApi = await detectBestApiUrl(stored.apiUrl);
+  document.getElementById("api-url").value = resolvedApi;
+  if (resolvedApi === LOCAL_API_URL) {
+    setStatus("🏠 Motor Local PC detectado automáticamente (0 bloqueos).");
+  }
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   activeTabUrl = tab?.url || "";

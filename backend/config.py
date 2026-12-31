@@ -6,7 +6,11 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 # Single source of truth for backend version
-APP_VERSION = "6.1.0"
+APP_VERSION = "6.2.0"
+
+# Environment detection (Local PC vs Cloud Render)
+IS_CLOUD_ENV = os.getenv("RENDER", "").lower() == "true"
+SUPPORTED_LOCAL_BROWSERS = ("chrome", "edge", "brave", "firefox")
 
 # Paths
 BASE_DIR = Path(__file__).resolve().parent
