@@ -137,7 +137,8 @@ def filter_and_deduplicate_netscape_cookies(raw_text: str) -> Tuple[str, Dict[st
         else:
             kept_map[dedup_key] = (expiry, formatted)
 
-    lines_out = ["# Netscape HTTP Cookie File", "# Filtered by vVideosdownloaderPro v5.1.0 (media domains only)"]
+    from config import APP_VERSION
+    lines_out = ["# Netscape HTTP Cookie File", f"# Filtered by vVideosdownloaderPro v{APP_VERSION} (media domains only)"]
     for _, formatted in kept_map.values():
         lines_out.append(formatted)
 

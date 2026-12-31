@@ -13,7 +13,7 @@ from fastapi import APIRouter, BackgroundTasks, File, Header, HTTPException, Upl
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from config import COOKIES_FILE, MAX_COOKIES_SIZE_BYTES, USER_AGENT_FILE, detect_js_runtimes, get_ffmpeg_path, is_safe_public_url
+from config import APP_VERSION, COOKIES_FILE, MAX_COOKIES_SIZE_BYTES, USER_AGENT_FILE, is_safe_public_url
 from services.converter import converter, kill_active_ffmpeg, sanitize_filename
 from services.cookie_vault import save_encrypted_cookies
 from services.diagnostics import classify_raw_error
@@ -154,21 +154,6 @@ def _make_transcode_progress_cb(task_id: str, start_pct: float, span_pct: float)
     return tc_progress
 
 
-def _classify_extraction_error(msg: str) -> str:
-    lower = (msg or "").lower()
-    if "tiempo de espera" in lower or "timeout" in lower:
-        return "timeout"
-    if "bloqueo de ip" in lower or "datacenter" in lower:
-        return "datacenter_blocked"
-    if "cookies inválidas" in lower or "expirad" in lower or "sin sesión" in lower:
-        return "cookies_expired"
-    if "carga tu archivo cookies" in lower:
-        return "cookies_missing"
-    if "privado" in lower or "no está disponible" in lower or "404" in lower:
-        return "unavailable"
-    return "extraction_error"
-
-
 @router.post("/analyze")
 @router.post("/analyze/")
 @router.post("/info")
@@ -192,14 +177,14 @@ async def analyze_url(payload: AnalyzeRequest):
             },
         )
     except ValueError as ve:
-        msg = str(ve)
+        err_code, _, structured = classify_raw_error(str(ve))
         return JSONResponse(
             status_code=422,
             content={
                 "success": False,
-                "error_code": _classify_extraction_error(msg),
-                "detail": msg,
-                "diagnostic": get_last_diagnostic(),
+                "error_code": err_code,
+                "detail": str(ve),
+                "diagnostic": {**get_last_diagnostic(), "structured": structured},
             },
         )
     except Exception as e:
@@ -856,7 +841,7 @@ async def health_check():
     runtime = probe_runtime_capabilities()
     return {
         "status": "online",
-        "version": "5.2.0",
+        "version": APP_VERSION,
         "yt_dlp_version": runtime["yt_dlp_version"],
         "js_runtimes": runtime["working_js_runtime_names"],
         "runtime": runtime,
@@ -865,5 +850,5 @@ async def health_check():
         "cookies_encrypted": bool(session.get("encrypted")),
         "authenticated_platforms": session["authenticated_platforms"],
         "last_diagnostic": get_last_diagnostic(),
-        "platform": "vVideosdownloaderPro v5.2.0 Auto-Hybrid Verified Engine",
+        "platform": f"vVideosdownloaderPro v{APP_VERSION} Auto-Hybrid Verified Engine",
     }

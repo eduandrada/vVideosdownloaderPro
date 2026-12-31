@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Zap, ShieldCheck } from "lucide-react";
 import { apiFetch, getApiBaseUrl, getEngineMode, isUsingLocalEngine, resolveAutoEngine } from "@/lib/api";
+import { APP_VERSION } from "@/lib/version";
 
 interface NavbarProps {
   onOpenSettings: () => void;
@@ -44,7 +45,7 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
 
   return (
     <header className="w-full fixed top-0 left-0 z-40 px-3 sm:px-8 pt-safe pb-2 sm:py-4">
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 bg-[#090A0F]/90 backdrop-blur-xl rounded-2xl px-3 sm:px-5 py-2.5 sm:py-3 border border-white/10 shadow-xl">
+      <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 bg-[#080A11]/88 backdrop-blur-2xl rounded-2xl px-3 sm:px-5 py-2.5 sm:py-3 border border-white/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_12px_32px_rgba(0,0,0,0.45)]">
         {/* Brand Logo */}
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-violet-600 via-indigo-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-violet-500/30 flex-shrink-0">
@@ -56,7 +57,7 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
                 vVideos<span className="text-gradient">downloaderPro</span>
               </span>
               <span className="hidden xs:inline-block sm:inline-block px-1.5 py-0.5 rounded-full bg-violet-500/20 text-cyan-300 border border-violet-500/30 text-[9px] sm:text-[10px] font-bold tracking-wider uppercase flex-shrink-0">
-                v5.2.0
+                v{APP_VERSION}
               </span>
             </div>
           </div>

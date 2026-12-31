@@ -5,6 +5,9 @@ import shutil
 from pathlib import Path
 from urllib.parse import urlparse
 
+# Single source of truth for backend version
+APP_VERSION = "6.0.0"
+
 # Paths
 BASE_DIR = Path(__file__).resolve().parent
 TEMP_DIR = BASE_DIR / "temp"

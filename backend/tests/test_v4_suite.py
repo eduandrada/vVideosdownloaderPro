@@ -18,7 +18,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from config import TEMP_DIR, is_safe_public_url  # noqa: E402
+from config import APP_VERSION, TEMP_DIR, is_safe_public_url  # noqa: E402
 from main import app  # noqa: E402
 from services.converter import converter  # noqa: E402
 from services.diagnostics import classify_raw_error  # noqa: E402
@@ -193,7 +193,7 @@ class TestV4Suite(unittest.TestCase):
         client = TestClient(app)
         r_health = client.get("/api/health")
         self.assertEqual(r_health.status_code, 200)
-        self.assertEqual(r_health.json()["version"], "5.2.0")
+        self.assertEqual(r_health.json()["version"], APP_VERSION)
 
         r_pna = client.options(
             "/api/analyze",

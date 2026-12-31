@@ -1,5 +1,6 @@
 import React from "react";
 import { Shield, Cpu } from "lucide-react";
+import { APP_VERSION } from "@/lib/version";
 
 export function Footer() {
   return (
@@ -7,7 +8,7 @@ export function Footer() {
       <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
         <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-3 text-center sm:text-left">
           <span className="font-bold text-gray-300 tracking-wide">
-            vVideosdownloaderPro v5.2.0 © {new Date().getFullYear()}
+            vVideosdownloaderPro v{APP_VERSION} © {new Date().getFullYear()}
           </span>
           <span className="hidden sm:inline text-gray-700">•</span>
           <span className="text-gray-400">

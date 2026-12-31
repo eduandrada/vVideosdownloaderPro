@@ -1,8 +1,8 @@
 @echo off
 chcp 65001 >nul
-title vVideosdownloaderPro v5.1.0 - Motor Local & Red Wi-Fi (0 Bloqueos)
+title vVideosdownloaderPro v6.0.0 - Motor Local & Red Wi-Fi (0 Bloqueos)
 echo ============================================================================
-echo   vVideosdownloaderPro v5.1.0 - Motor Hibrido Automatico (PC + Wi-Fi Movil)
+echo   vVideosdownloaderPro v6.0.0 - Motor Hibrido Automatico (PC + Wi-Fi Movil)
 echo   yt-dlp 2026 + Boveda Encriptada AES + FFmpeg 0-CPU Copy + SHA-256
 echo ============================================================================
 echo.

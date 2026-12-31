@@ -19,6 +19,7 @@ import { SettingsModal } from "@/components/SettingsModal";
 import { Footer } from "@/components/Footer";
 import { InstallPluginCard } from "@/components/InstallPluginCard";
 import { useMediaDownloader } from "@/hooks/useMediaDownloader";
+import { APP_VERSION } from "@/lib/version";
 
 export default function Home() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -43,7 +44,7 @@ export default function Home() {
   } = useMediaDownloader();
 
   return (
-    <div className="relative min-h-screen bg-[#090A0F] text-gray-100 flex flex-col selection:bg-violet-500 selection:text-white">
+    <div className="relative min-h-screen bg-[#06070B] surface-grid text-gray-100 flex flex-col selection:bg-violet-500 selection:text-white">
       {/* Dynamic Ambient Background Lights */}
       <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
         <div className="ambient-glow absolute top-[-10%] left-[20%] w-[550px] h-[550px] rounded-full bg-violet-600/15 blur-[120px]" />
@@ -61,7 +62,7 @@ export default function Home() {
           {/* Badge */}
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.04] border border-white/10 text-xs font-semibold text-cyan-300 mb-4 sm:mb-6 shadow-sm">
             <Sparkles className="w-3.5 h-3.5 text-cyan-400 animate-spin" />
-            <span>vVideosdownloaderPro v5.2.0 • App Móvil & PC</span>
+            <span>vVideosdownloaderPro v{APP_VERSION} • App Móvil & PC</span>
           </div>
 
           {/* Title */}

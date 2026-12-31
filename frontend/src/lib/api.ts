@@ -4,6 +4,8 @@
  * and Manual mode (explicit backend/LAN URL override).
  */
 
+import { APP_VERSION } from "@/lib/version";
+
 export const LOCAL_ENGINE_URL = "http://127.0.0.1:8000";
 export const CLOUD_ENGINE_URL = "https://vvideosdownloaderpro-1.onrender.com";
 
@@ -236,7 +238,7 @@ export async function apiFetch<T = unknown>(
 
     if (res.status === 404) {
       if (usingLocal) {
-        errorMessage = `Ruta no encontrada (404) en Motor Local (${directUrl}). Verifica que sea el backend de vVideosdownloaderPro v5.1.0 en el puerto 8000.`;
+        errorMessage = `Ruta no encontrada (404) en Motor Local (${directUrl}). Verifica que sea el backend de vVideosdownloaderPro v${APP_VERSION} en el puerto 8000.`;
       } else {
         errorMessage = `Ruta no encontrada (404) en ${directUrl}. Revisa la URL del backend en "Anti-Bloqueos" (no agregues /api al final).`;
       }

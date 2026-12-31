@@ -26,6 +26,7 @@ import {
   resolveAutoEngine,
 } from "@/lib/api";
 import { InstallPluginCard } from "@/components/InstallPluginCard";
+import { APP_VERSION } from "@/lib/version";
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -264,7 +265,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               </div>
               <div className="min-w-0">
                 <h3 className="text-base sm:text-xl font-bold text-white truncate">
-                  vVideosdownloaderPro v5.2.0
+                  vVideosdownloaderPro v{APP_VERSION}
                 </h3>
                 <p className="text-[11px] text-gray-400 truncate">
                   Motor Híbrido Inteligente • Bóveda Encriptada (AES)

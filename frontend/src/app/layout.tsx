@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { APP_VERSION } from "@/lib/version";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -18,11 +19,11 @@ export const viewport: Viewport = {
   maximumScale: 1,
   userScalable: false,
   viewportFit: "cover",
-  themeColor: "#090A0F",
+  themeColor: "#06070B",
 };
 
 export const metadata: Metadata = {
-  title: "vVideosdownloaderPro v5.2.0 - App Móvil & PC",
+  title: `vVideosdownloaderPro v${APP_VERSION} - Suite Multimedia 2027`,
   description: "Desarrollado por Eduardo Andrada / Catamarca / FastAPI, yt-dlp, FFmpeg & Next.js. Descarga y transcodifica videos 4K, audios en 320kbps y elimina marcas de agua.",
   authors: [{ name: "Eduardo Andrada (Catamarca)", url: "https://github.com/eduandrada/vVideosdownloaderPro" }],
   keywords: [
@@ -54,7 +55,7 @@ export default function RootLayout({
       lang="es"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased dark`}
     >
-      <body className="min-h-full flex flex-col bg-[#090A0F] text-gray-100 antialiased overflow-x-hidden">
+      <body className="min-h-full flex flex-col bg-[#06070B] text-gray-100 antialiased overflow-x-hidden">
         {children}
       </body>
     </html>
