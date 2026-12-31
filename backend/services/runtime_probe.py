@@ -14,7 +14,7 @@ from typing import Any, Dict, Optional, Tuple
 
 import yt_dlp
 
-from config import BASE_DIR, detect_js_runtimes, get_ffmpeg_path
+from config import detect_js_runtimes, get_ffmpeg_path
 
 _PROBE_CACHE_TS: float = 0.0
 _PROBE_CACHE_DATA: Optional[Dict[str, Any]] = None

@@ -2,7 +2,7 @@
 chcp 65001 >nul
 setlocal enabledelayedexpansion
 color 0B
-title vVideosdownloaderPro v6.0.0 — Centro de Control Motor Local & Wi-Fi Movil
+title vVideosdownloaderPro v6.2.0 — Centro de Control Motor Local & Wi-Fi Movil
 
 cd /d "%~dp0backend"
 if not exist "logs" mkdir "logs"
@@ -11,7 +11,7 @@ set "LOG_FILE=%CD%\logs\motor_local.log"
 :MENU
 cls
 echo ============================================================================
-echo    vVideosdownloaderPro v6.0.0  ^|  CENTRO DE CONTROL PROFESIONAL (PC + MOVIL)
+echo    vVideosdownloaderPro v6.2.0  ^|  CENTRO DE CONTROL PROFESIONAL (PC + MOVIL)
 echo ============================================================================
 echo   Motor: FastAPI + yt-dlp 2026 + FFmpeg H.264/HEVC + Boveda Encriptada AES
 echo   Anti-Trafico: Max 40 req/min por IP  ^|  Hilos FFmpeg limitados (0 freeze)
@@ -55,7 +55,9 @@ if "%TOPC%"=="1" set "AUTO_SHUTDOWN_MINUTES=30" & goto START_ENGINE
 if "%TOPC%"=="2" set "AUTO_SHUTDOWN_MINUTES=60" & goto START_ENGINE
 if "%TOPC%"=="3" set "AUTO_SHUTDOWN_MINUTES=120" & goto START_ENGINE
 if "%TOPC%"=="4" (
+    set "AUTO_SHUTDOWN_MINUTES="
     set /p "AUTO_SHUTDOWN_MINUTES=  Ingresa cantidad de minutos (ej. 45): "
+    if "!AUTO_SHUTDOWN_MINUTES!"=="" set "AUTO_SHUTDOWN_MINUTES=60"
     goto START_ENGINE
 )
 goto MENU
@@ -92,13 +94,13 @@ set "MAX_TEMP_MB=2000"
 set "FFMPEG_TIMEOUT_SECONDS=240"
 
 echo ============================================================================
-echo   MOTOR LOCAL v6.0.0 ACTIVO (PC + iPhone/Android en tu Wi-Fi)
+echo   MOTOR LOCAL v6.2.0 ACTIVO (PC + iPhone/Android en tu Wi-Fi)
 if not "%AUTO_SHUTDOWN_MINUTES%"=="0" echo   TEMPORIZADOR ACTIVO: apagado automatico en %AUTO_SHUTDOWN_MINUTES% minutos.
 echo   Guardando logs en: %LOG_FILE%
 echo   Presiona CTRL+C para detener manualmente.
 echo ============================================================================
 echo.
-echo [%DATE% %TIME%] === INICIO MOTOR LOCAL v6.0.0 (timer=%AUTO_SHUTDOWN_MINUTES%m) === >> "%LOG_FILE%"
+echo [%DATE% %TIME%] === INICIO MOTOR LOCAL v6.2.0 (timer=%AUTO_SHUTDOWN_MINUTES%m) === >> "%LOG_FILE%"
 
 if exist "venv\Scripts\uvicorn.exe" (
     "venv\Scripts\uvicorn.exe" main:app --host 0.0.0.0 --port 8000 --log-level info 2>&1 | powershell -NoProfile -Command "$input | Tee-Object -FilePath '%LOG_FILE%' -Append"

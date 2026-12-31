@@ -109,6 +109,10 @@ async def private_network_access_and_rate_limit_middleware(request: Request, cal
     if request.method == "POST" and path.startswith(("/api/analyze", "/api/info", "/api/extract", "/api/download")):
         client_ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "local")).split(",")[0].strip()
         now = time.monotonic()
+        if len(_IP_REQUEST_LOG) > 1000:
+            stale_ips = [ip for ip, dq in _IP_REQUEST_LOG.items() if not dq or now - dq[-1] > 120.0]
+            for ip in stale_ips:
+                _IP_REQUEST_LOG.pop(ip, None)
         bucket = _IP_REQUEST_LOG[client_ip]
         while bucket and now - bucket[0] > 60.0:
             bucket.popleft()
