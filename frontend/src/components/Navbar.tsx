@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { Zap, ShieldCheck } from "lucide-react";
+import { Zap, ShieldCheck, Volume2, VolumeX } from "lucide-react";
 import { apiFetch, getApiBaseUrl, getEngineMode, isUsingLocalEngine, resolveAutoEngine } from "@/lib/api";
 import { APP_VERSION } from "@/lib/version";
+import { areSoundsEnabled, playClickSound, setSoundsEnabled } from "@/lib/sounds";
 
 interface NavbarProps {
   onOpenSettings: () => void;
@@ -13,7 +14,15 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
   const [isLive, setIsLive] = useState(false);
   const [ytReady, setYtReady] = useState<boolean | null>(null);
   const [isLocal, setIsLocal] = useState(false);
+  const [soundOn, setSoundOn] = useState<boolean>(() => areSoundsEnabled());
   const lastBaseUrlRef = useRef<string>("");
+
+  const toggleSound = () => {
+    const next = !soundOn;
+    setSoundsEnabled(next);
+    setSoundOn(next);
+    if (next) playClickSound();
+  };
 
   useEffect(() => {
     const checkHealth = async () => {
@@ -89,10 +98,24 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
             </span>
           </div>
 
+          {/* Subtle UI Sound Toggle */}
+          <button
+            type="button"
+            onClick={toggleSound}
+            className="flex items-center justify-center w-9 h-9 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/10 text-gray-300 hover:text-cyan-300 transition active:scale-95"
+            title={soundOn ? "Silenciar sonidos UI" : "Activar sonidos UI"}
+            aria-label="Alternar sonidos"
+          >
+            {soundOn ? <Volume2 className="w-4 h-4 text-cyan-400" /> : <VolumeX className="w-4 h-4 text-gray-500" />}
+          </button>
+
           {/* Engine Settings / Cookies Modal */}
           <button
             type="button"
-            onClick={onOpenSettings}
+            onClick={() => {
+              playClickSound();
+              onOpenSettings();
+            }}
             className="flex items-center gap-1.5 sm:gap-2 px-2.5 py-2 sm:px-3.5 sm:py-1.5 min-h-[38px] rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-gray-200 hover:text-white transition shadow-sm active:scale-95 whitespace-nowrap"
             title="Ajustes Anti-Bloqueos & Cookies"
           >

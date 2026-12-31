@@ -250,6 +250,8 @@ async def process_media_pipeline(task_id: str, req: DownloadRequest):
             )
 
             clean_title = sanitize_filename(effective_title)
+            if not clean_title.lower().startswith("vvideosdownloader-"):
+                clean_title = f"vVideosdownloader-{clean_title}"[:120]
             tc_cb = _make_transcode_progress_cb(task_id, 66.0, 0.24)
 
             if is_audio:

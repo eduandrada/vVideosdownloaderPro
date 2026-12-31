@@ -29,10 +29,12 @@ def kill_active_ffmpeg(task_id: str) -> bool:
     return False
 
 
-# Only H.264 (avc1) remuxes with 100% universal playback on iPhone Photos, WhatsApp, Android & PC.
-# AV1/VP9 cause black-screen playback on iOS WhatsApp & older iPhones, so they transcode fast to H.264.
-_MP4_COPY_VIDEO_CODECS = {"h264", "avc1"}
+# H.264 (avc1) and HEVC (h265 with hvc1 tag) play natively on iPhone Photos, WhatsApp, Android & PC at 0% CPU.
+# AV1/VP9 cause black-screen playback on iOS WhatsApp & older iPhones, so they transcode fast with ultrafast preset.
+_MP4_COPY_VIDEO_CODECS = {"h264", "avc1", "hevc", "h265"}
 _MP4_COPY_AUDIO_CODECS = {"aac", "mp3", "mp4a", ""}
+_IS_CLOUD_LOW_RAM = os.getenv("RENDER", "").lower() == "true" or os.getenv("LOW_RAM_MODE", "0") == "1"
+_FFMPEG_TIMEOUT_SECONDS = int(os.getenv("FFMPEG_TIMEOUT_SECONDS", "180"))
 
 
 def sanitize_filename(name: str) -> str:
@@ -93,8 +95,19 @@ async def run_ffmpeg_command(
 
     try:
         assert process.stderr is not None
+        deadline = asyncio.get_running_loop().time() + _FFMPEG_TIMEOUT_SECONDS
         while True:
-            raw = await process.stderr.read(512)
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                try:
+                    process.kill()
+                except Exception:
+                    pass
+                return -9, f"FFmpeg excedió el tiempo máximo ({_FFMPEG_TIMEOUT_SECONDS}s) y fue detenido para proteger la memoria."
+            try:
+                raw = await asyncio.wait_for(process.stderr.read(512), timeout=min(15.0, remaining))
+            except asyncio.TimeoutError:
+                continue
             if not raw:
                 break
             text = raw.decode("utf-8", errors="replace")
@@ -281,15 +294,17 @@ class MediaConverter:
         has_preset = target_preset in ("discord_25mb", "whatsapp_16mb")
 
         # Fast zero-loss, ~0% CPU stream copy for MP4 when no trim/size-preset is requested!
-        # Supports H.264, HEVC, VP9, AV1 natively in MP4 without software re-encoding.
+        # H.264 and HEVC (tagged hvc1 for Apple/iPhone Photos & WhatsApp) remux in < 1 second.
         if fmt == "mp4" and not has_trim and not has_preset:
             vcodec, acodec = await _probe_codecs(input_path)
             if vcodec in _MP4_COPY_VIDEO_CODECS:
+                tag_args = ["-tag:v", "hvc1"] if vcodec in ("hevc", "h265") else []
                 if acodec in _MP4_COPY_AUDIO_CODECS:
                     copy_cmd = [
                         "-i", str(input_path),
                         "-map", "0:v:0", "-map", "0:a:0?",
                         "-c", "copy",
+                        *tag_args,
                         "-movflags", "+faststart",
                         str(output_file),
                     ]
@@ -299,6 +314,7 @@ class MediaConverter:
                         "-i", str(input_path),
                         "-map", "0:v:0", "-map", "0:a:0?",
                         "-c:v", "copy",
+                        *tag_args,
                         "-c:a", "aac", "-b:a", "192k", "-threads", FFMPEG_THREADS,
                         "-movflags", "+faststart",
                         str(output_file),
@@ -364,12 +380,18 @@ class MediaConverter:
                 "-movflags", "+faststart",
             ])
         else:  # mp4 fallback (AV1/VP9 -> universal H.264 High@4.1 yuv420p for 100% iPhone/WhatsApp playback)
+            vf_scale = (
+                "scale='min(1280,iw)':-2,scale=trunc(iw/2)*2:trunc(ih/2)*2"
+                if _IS_CLOUD_LOW_RAM
+                else "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+            )
             cmd.extend([
                 "-map", "0:v:0", "-map", "0:a:0?",
-                "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                "-vf", vf_scale,
                 "-c:v", "libx264", "-profile:v", "high", "-level", "4.1",
-                "-pix_fmt", "yuv420p", "-preset", "superfast", "-crf", "22", "-threads", FFMPEG_THREADS,
-                "-c:a", "aac", "-b:a", "192k",
+                "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-crf", "23", "-threads", FFMPEG_THREADS,
+                "-c:a", "aac", "-b:a", "160k",
+                "-max_muxing_queue_size", "1024",
                 "-movflags", "+faststart",
             ])
 

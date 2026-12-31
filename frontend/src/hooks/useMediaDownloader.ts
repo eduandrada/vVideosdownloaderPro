@@ -5,6 +5,7 @@ import confetti from "canvas-confetti";
 import { MediaMetadata, TaskProgress, DownloadOptions, PlatformInfo } from "@/types/media";
 import { apiFetch, getApiUrl } from "@/lib/api";
 import { sanitizeMediaUrl } from "@/lib/url";
+import { playErrorSound, playReadySound, playSuccessSound } from "@/lib/sounds";
 
 // Client-side quick platform detection regex
 export function detectPlatformClient(url: string): PlatformInfo {
@@ -89,9 +90,11 @@ export function useMediaDownloader() {
       });
 
       setMetadata(json.data);
+      playReadySound();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Error inesperado al contactar con el backend.";
       setAnalysisError(msg);
+      playErrorSound();
     } finally {
       setIsAnalyzing(false);
     }
@@ -238,6 +241,7 @@ export function useMediaDownloader() {
       if (data.status === "completed") {
         es.close();
         setIsDownloading(false);
+        playSuccessSound();
         try {
           confetti({
             particleCount: 90,
@@ -263,6 +267,7 @@ export function useMediaDownloader() {
       if (data.status === "failed" || data.status === "cancelled" || data.status === "not_found") {
         es.close();
         setIsDownloading(false);
+        playErrorSound();
         setDownloadError(data.error || data.message || fallbackError);
         return true;
       }

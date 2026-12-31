@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { motion } from "framer-motion";
 import { 
   Download, 
   CheckCircle2, 
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { TaskProgress } from "@/types/media";
 import { getApiUrl } from "@/lib/api";
+import { playClickSound } from "@/lib/sounds";
 
 interface ProgressBarProps {
   progressData: TaskProgress | null;
@@ -23,29 +25,55 @@ interface ProgressBarProps {
 }
 
 export function ProgressBar({ progressData, downloadError, onReset, onCancel }: ProgressBarProps) {
-  const [sharing, setSharing] = useState(false);
+  const [busyAction, setBusyAction] = useState(false);
 
   if (!progressData && !downloadError) return null;
 
   const fileDownloadUrl = progressData?.id ? getApiUrl(`/api/file/${progressData.id}`) : "";
+  const rawFilename = progressData?.filename || "video.mp4";
+  const brandedFilename = rawFilename.toLowerCase().startsWith("vvideosdownloader-")
+    ? rawFilename
+    : `vVideosdownloader-${rawFilename}`;
 
-  const handleNativeShare = async () => {
-    if (!fileDownloadUrl || typeof navigator === "undefined" || !navigator.share) return;
-    setSharing(true);
+  const triggerDirectDownload = () => {
+    const a = document.createElement("a");
+    a.href = fileDownloadUrl;
+    a.download = brandedFilename;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
+  /** Unified smart button: shares natively on iPhone/Android (Fotos / WhatsApp / Archivos) or downloads directly on PC. */
+  const handleUnifiedDownloadOrShare = async () => {
+    if (!fileDownloadUrl) return;
+    playClickSound();
+    const isMobile = typeof navigator !== "undefined" && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+    const sizeBytes = progressData?.file_size || 0;
+    const canTryNativeShare = isMobile && typeof navigator !== "undefined" && "share" in navigator && sizeBytes > 0 && sizeBytes <= 45 * 1024 * 1024;
+
+    if (!canTryNativeShare) {
+      triggerDirectDownload();
+      return;
+    }
+
+    setBusyAction(true);
     try {
       const resp = await fetch(fileDownloadUrl);
       const blob = await resp.blob();
-      const fname = progressData?.filename || "video.mp4";
-      const file = new File([blob], fname, { type: blob.type || "video/mp4" });
+      const file = new File([blob], brandedFilename, { type: blob.type || "video/mp4" });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: fname });
+        await navigator.share({ files: [file], title: brandedFilename });
       } else {
-        window.open(fileDownloadUrl, "_blank", "noopener");
+        triggerDirectDownload();
       }
     } catch {
-      // User cancelled share sheet or unsupported size; fall back to direct download link
+      // Fallback to direct download if user cancels share sheet or browser blocks blob share
+      triggerDirectDownload();
     } finally {
-      setSharing(false);
+      setBusyAction(false);
     }
   };
 
@@ -86,7 +114,13 @@ export function ProgressBar({ progressData, downloadError, onReset, onCancel }: 
   const currentStepIdx = getStepIndex();
 
   return (
-    <div id="progress-tracker" className="w-full max-w-4xl mx-auto mt-6 glass-panel-glow rounded-3xl p-6 sm:p-8 relative overflow-hidden transition-all duration-300 scroll-mt-24">
+    <motion.div
+      id="progress-tracker"
+      initial={{ opacity: 0, y: 12, scale: 0.99 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ duration: 0.25, ease: "easeOut" }}
+      className="w-full max-w-4xl mx-auto mt-6 glass-panel-glow rounded-3xl p-6 sm:p-8 relative overflow-hidden scroll-mt-24"
+    >
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
         <div className="flex items-center gap-3">
@@ -215,33 +249,30 @@ export function ProgressBar({ progressData, downloadError, onReset, onCancel }: 
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-              <a
-                href={fileDownloadUrl}
-                download={progressData?.filename || "download"}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-3 sm:py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white text-xs sm:text-xs font-bold shadow-lg shadow-emerald-500/25 transition active:scale-95 min-h-[44px]"
-              >
-                <Download className="w-4 h-4" />
-                <span>Guardar Archivo</span>
-              </a>
-              {typeof navigator !== "undefined" && "share" in navigator && (
-                <button
-                  type="button"
-                  disabled={sharing}
-                  onClick={handleNativeShare}
-                  className="flex items-center justify-center gap-1.5 px-3.5 py-3 sm:py-2.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 text-xs font-semibold transition active:scale-95 min-h-[44px] disabled:opacity-50"
-                  title="Guardar en Fotos o compartir (iPhone / Android)"
-                >
-                  <Share2 className="w-4 h-4" />
-                  <span>{sharing ? "..." : "Fotos / Compartir"}</span>
-                </button>
-              )}
+            <div className="flex items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
-                onClick={onReset}
-                className="p-3 sm:p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 hover:text-white transition min-h-[44px]"
+                disabled={busyAction}
+                onClick={handleUnifiedDownloadOrShare}
+                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-3 sm:py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-400 hover:brightness-110 text-[#031510] text-xs sm:text-sm font-extrabold tracking-tight shadow-lg shadow-emerald-500/25 transition active:scale-95 min-h-[46px] disabled:opacity-60"
+              >
+                {busyAction ? (
+                  <span>Preparando archivo...</span>
+                ) : (
+                  <>
+                    <Download className="w-4 h-4" />
+                    <Share2 className="w-3.5 h-3.5 opacity-80" />
+                    <span>Descargar / Compartir</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playClickSound();
+                  onReset();
+                }}
+                className="p-3 sm:p-2.5 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 hover:text-white transition min-h-[46px]"
                 title="Procesar otro enlace"
               >
                 <RotateCcw className="w-4 h-4" />
@@ -290,6 +321,6 @@ export function ProgressBar({ progressData, downloadError, onReset, onCancel }: 
           </button>
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }
