@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, List, Optional
 
+from crypto_cookies import filter_media_only_netscape
+
 COOKIE_SPLIT_DELIMITER = "---COOKIE_SPLIT---"
 NETSCAPE_HEADER = "# Netscape HTTP Cookie File"
 
@@ -35,18 +37,13 @@ class CookiesManager:
         return text + "\n"
 
     def update_cookies(self, cookies_text: str) -> int:
-        """Hot-reload cookie blocks in memory (supports ---COOKIE_SPLIT--- delimiter)."""
+        """Hot-reload strictly filtered media-only cookie blocks in memory (supports ---COOKIE_SPLIT---)."""
         raw_parts = (cookies_text or "").split(COOKIE_SPLIT_DELIMITER)
         blocks: List[str] = []
         for part in raw_parts:
-            normalized = self._normalize_block(part)
-            # Ensure block has at least one non-comment cookie line
-            has_cookie_line = any(
-                line.strip() and not line.lstrip().startswith("#") and "\t" in line
-                for line in normalized.splitlines()
-            )
-            if normalized and has_cookie_line:
-                blocks.append(normalized)
+            filtered, kept, _ = filter_media_only_netscape(part)
+            if kept > 0:
+                blocks.append(filtered)
 
         with self._lock:
             self._raw_pool = blocks

@@ -295,6 +295,7 @@ async def api_admin_upload_cookies(
         "ok": True,
         "status": "encrypted_and_applied",
         "cookie_lines": stored["cookie_lines"],
+        "discarded_non_media_lines": stored.get("discarded_lines", 0),
         "pool_blocks": blocks,
         "updated_at": stored["updated_at"],
     }

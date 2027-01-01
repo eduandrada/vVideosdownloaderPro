@@ -170,7 +170,12 @@ export function AdminSecretModal() {
     setBusy(true);
     setFeedback(null);
     try {
-      const resp = await apiFetch<{ ok: boolean; cookie_lines: number; pool_blocks: number }>("/api/admin/cookies", {
+      const resp = await apiFetch<{
+        ok: boolean;
+        cookie_lines: number;
+        discarded_non_media_lines?: number;
+        pool_blocks: number;
+      }>("/api/admin/cookies", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -180,9 +185,11 @@ export function AdminSecretModal() {
         timeoutMs: 15000,
       });
       setCookiesText("");
+      const discarded = resp.discarded_non_media_lines ?? 0;
+      const discardedNote = discarded > 0 ? `, ${discarded} ajenas descartadas por privacidad` : "";
       setFeedback({
         ok: true,
-        text: `Cookies cifradas con MASTER_KEY y aplicadas en caliente (${resp.cookie_lines} líneas, ${resp.pool_blocks} bloque/s).`,
+        text: `Cookies cifradas con MASTER_KEY y aplicadas en caliente (${resp.cookie_lines} multimedia${discardedNote}, ${resp.pool_blocks} bloque/s).`,
       });
       await loadStatus(token);
     } catch (err: unknown) {

@@ -31,6 +31,67 @@ ENCRYPTED_COOKIES_FILE = BASE_DIR / "cookies.enc"
 SETTINGS_FILE = BASE_DIR / ".anti_block_settings.json"
 NETSCAPE_HEADER = "# Netscape HTTP Cookie File"
 
+# Strict allowlist: NEVER store or process cookies from banking, email, cloud (AWS/Render/GitHub), or unrelated sites
+ALLOWED_MEDIA_DOMAIN_SUFFIXES = (
+    "youtube.com",
+    "youtu.be",
+    "instagram.com",
+    "facebook.com",
+    "fb.watch",
+    "tiktok.com",
+    "x.com",
+    "twitter.com",
+    "pinterest.com",
+    "reddit.com",
+    "vimeo.com",
+    "twitch.tv",
+    "soundcloud.com",
+    "dailymotion.com",
+    "threads.net",
+)
+
+# Only allow specific Google auth/session cookies strictly required by YouTube on root .google.com (never Gmail/Drive/Cloud OSID/COMPASS)
+ALLOWED_GOOGLE_YT_COOKIE_NAMES = {
+    "SID", "HSID", "SSID", "APISID", "SAPISID", "SIDCC", "NID", "AEC",
+    "__Secure-1PSID", "__Secure-3PSID", "__Secure-1PAPISID", "__Secure-3PAPISID",
+    "__Secure-1PSIDTS", "__Secure-3PSIDTS", "__Secure-1PSIDCC", "__Secure-3PSIDCC",
+}
+
+
+def filter_media_only_netscape(raw_text: str) -> Tuple[str, int, int]:
+    """
+    Strip ALL non-media cookies (GitHub, AWS, Gmail, Render, PayPal, banks, etc.) and deduplicate
+    entries by (domain, path, name) keeping the latest entry.
+    Returns (clean_netscape_text, kept_count, discarded_count).
+    """
+    text = (raw_text or "").replace("\r\n", "\n")
+    dedup: Dict[Tuple[str, str, str], str] = {}
+    discarded = 0
+
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) < 7:
+            discarded += 1
+            continue
+        domain = parts[0].strip().lower()
+        clean_dom = domain.lstrip(".")
+        path = parts[2].strip() or "/"
+        name = parts[5].strip()
+
+        is_media = any(clean_dom == suf or clean_dom.endswith("." + suf) for suf in ALLOWED_MEDIA_DOMAIN_SUFFIXES)
+        is_yt_google = (clean_dom in ("google.com", "google.com.ar") and path == "/" and name in ALLOWED_GOOGLE_YT_COOKIE_NAMES)
+
+        if is_media or is_yt_google:
+            dedup[(domain, path, name)] = "\t".join(parts[:7])
+        else:
+            discarded += 1
+
+    lines = [NETSCAPE_HEADER, *dedup.values()]
+    return "\n".join(lines) + "\n", len(dedup), discarded
+
 # Default runtime anti-block settings (configurable live via POST /api/admin/settings)
 DEFAULT_ANTI_BLOCK_SETTINGS: Dict[str, Any] = {
     "impersonate_browser": "chrome",
@@ -128,27 +189,33 @@ class CryptoCookiesStore:
     # Netscape validation, Fernet encryption & ephemeral decryption
     # ------------------------------------------------------------------
     @staticmethod
-    def validate_and_normalize_netscape(raw_text: str) -> str:
+    def validate_and_normalize_netscape(raw_text: str) -> Tuple[str, int, int]:
         text = (raw_text or "").replace("\r\n", "\n").strip()
         if not text:
             raise ValueError("El contenido de cookies.txt está vacío.")
 
-        valid_lines = [
-            line for line in text.splitlines()
-            if line.strip() and not line.lstrip().startswith("#") and len(line.split("\t")) >= 7
-        ]
-        if not valid_lines:
+        # Support multi-account blocks separated by ---COOKIE_SPLIT--- while filtering each block strictly
+        blocks = text.split("---COOKIE_SPLIT---")
+        clean_blocks: List[str] = []
+        total_kept = 0
+        total_discarded = 0
+        for blk in blocks:
+            cleaned, kept, discarded = filter_media_only_netscape(blk)
+            total_discarded += discarded
+            if kept > 0:
+                clean_blocks.append(cleaned.strip())
+                total_kept += kept
+
+        if total_kept == 0:
             raise ValueError(
-                "Formato Netscape inválido: se requieren líneas con 7 columnas separadas por tabulaciones."
+                "No se encontraron cookies válidas de plataformas multimedia (YouTube, Instagram, TikTok, Facebook, X, Pinterest)."
             )
 
-        if not text.startswith(NETSCAPE_HEADER) and not text.startswith("# HTTP Cookie File"):
-            text = f"{NETSCAPE_HEADER}\n{text}"
-        return text + "\n"
+        return ("\n---COOKIE_SPLIT---\n".join(clean_blocks) + "\n"), total_kept, total_discarded
 
     def encrypt_and_store(self, raw_netscape_text: str) -> Dict[str, Any]:
-        """Validate Netscape format, encrypt with MASTER_KEY, persist cookies.enc & cache in RAM."""
-        normalized = self.validate_and_normalize_netscape(raw_netscape_text)
+        """Filter to media-only cookies, validate Netscape format, encrypt with MASTER_KEY & persist cookies.enc."""
+        normalized, kept_count, discarded_count = self.validate_and_normalize_netscape(raw_netscape_text)
         fernet = self._require_fernet()
         token_bytes = fernet.encrypt(normalized.encode("utf-8"))
         now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -166,13 +233,10 @@ class CryptoCookiesStore:
         except OSError as exc:
             print(f"[crypto_cookies] AVISO: no se pudo persistir cookies.enc en disco (queda en memoria): {exc}")
 
-        line_count = sum(
-            1 for line in normalized.splitlines()
-            if line.strip() and not line.lstrip().startswith("#") and "\t" in line
-        )
         return {
             "encrypted_bytes": len(token_bytes),
-            "cookie_lines": line_count,
+            "cookie_lines": kept_count,
+            "discarded_lines": discarded_count,
             "updated_at": now_iso,
             "normalized_text": normalized,
         }
