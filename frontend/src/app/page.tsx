@@ -63,7 +63,7 @@ export default function Home() {
       <Navbar onOpenSettings={() => setIsSettingsOpen(true)} logoSynced={logoSynced} />
 
       {/* Main Content Area */}
-      <main className="relative z-10 flex-1 flex flex-col items-center pt-[calc(env(safe-area-inset-top,0px)+6.5rem)] sm:pt-36 px-4 sm:px-8 max-w-7xl mx-auto w-full">
+      <main className="relative z-10 flex-1 flex flex-col items-center pt-[calc(env(safe-area-inset-top,0px)+7.5rem)] sm:pt-36 px-4 sm:px-8 max-w-7xl mx-auto w-full">
         {/* Hero Section Header */}
         <div className="text-center max-w-3xl mx-auto mb-8 sm:mb-12">
           {/* Badge */}

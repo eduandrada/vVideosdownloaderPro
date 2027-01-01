@@ -9,7 +9,7 @@ interface IntroSplashProps {
   onLogoLanded: () => void;
 }
 
-const SESSION_KEY = "vvideo_intro_seen_1110b";
+const SESSION_KEY = "vvideo_intro_seen_200b";
 
 function getIntroStatusLabel(pct: number): string {
   if (pct < 28) return "Iniciando motor multimedia 4K...";
@@ -194,10 +194,10 @@ export function IntroSplash({ onLogoLanded }: IntroSplashProps) {
                 </span>
               </div>
 
-              <div className="relative w-full h-2 sm:h-2.5 rounded-full bg-[#090D18]/85 border border-cyan-400/35 overflow-hidden p-[2px] shadow-[0_0_18px_rgba(56,189,248,0.25)]">
+              <div className="relative w-full h-2.5 sm:h-3 rounded-full bg-[#090D18]/90 border border-cyan-400/35 overflow-hidden p-[2px] shadow-[0_0_18px_rgba(56,189,248,0.28)]">
                 <div
-                  className="relative h-full rounded-full plasma-progress overflow-hidden transition-[width] duration-75 ease-linear"
-                  style={{ width: `${Math.max(3, introPct)}%` }}
+                  className="relative w-full h-full rounded-full plasma-progress overflow-hidden origin-left will-change-transform"
+                  style={{ transform: `scaleX(${Math.max(0.03, Math.min(1, introPct / 100))})` }}
                 >
                   <svg
                     className="absolute inset-0 w-full h-full opacity-75"

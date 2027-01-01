@@ -127,7 +127,7 @@ class CryptoCookiesStore:
         self._load_persisted_settings()
 
     def _init_fernet(self) -> None:
-        raw_key = os.getenv("MASTER_KEY", "").strip()
+        raw_key = os.getenv("MASTER_KEY", "").strip().strip('"').strip("'")
         if not raw_key:
             self._fernet = None
             self._key_error = (
@@ -138,14 +138,19 @@ class CryptoCookiesStore:
             return
 
         try:
+            # 1) Native 32-byte url-safe base64 Fernet key
             self._fernet = Fernet(raw_key.encode("utf-8"))
             self._key_error = None
-        except Exception as exc:
-            self._fernet = None
-            self._key_error = (
-                f"MASTER_KEY inválida (debe ser una clave Fernet base64 url-safe de 32 bytes): {exc}"
-            )
-            print(f"[crypto_cookies] ERROR: {self._key_error}")
+        except Exception:
+            try:
+                # 2) Deterministic SHA-256 -> Fernet key derivation for passphrase/custom MASTER_KEY
+                derived = base64.urlsafe_b64encode(hashlib.sha256(raw_key.encode("utf-8")).digest())
+                self._fernet = Fernet(derived)
+                self._key_error = None
+            except Exception as exc:
+                self._fernet = None
+                self._key_error = f"MASTER_KEY inválida: {exc}"
+                print(f"[crypto_cookies] ERROR: {self._key_error}")
 
     def _require_fernet(self) -> Fernet:
         if self._fernet is None:
