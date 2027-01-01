@@ -1,5 +1,5 @@
 /**
- * vVideosdownloaderPro v5.1.0 — In-Page Smart Media Detector (SaveFrom-style)
+ * vVideosdownloaderPro v2.0.0 Beta Edition — In-Page Smart Media Detector (SaveFrom-style)
  * Detects watchable video/reel/short pages on YouTube, Instagram, Facebook, TikTok & X
  * and injects an isolated Shadow DOM quick-download widget (zero CSS conflicts).
  */
@@ -148,7 +148,7 @@
       </style>
       <div class="wrap">
         <div class="menu" id="vv-menu">
-          <div class="menu-title">vVideosdownloaderPro v5.1</div>
+          <div class="menu-title">vVideosdownloaderPro v2.0.0 Beta</div>
           <button class="opt" data-preset="fast720"><span>⚡ MP4 720p Rápido</span><span class="tag">1-Clic</span></button>
           <button class="opt" data-preset="best"><span>🎬 Máxima Calidad (HD/4K)</span><span class="tag">MP4</span></button>
           <button class="opt" data-preset="mp3"><span>🎵 Solo Audio Studio</span><span class="tag">MP3 320k</span></button>

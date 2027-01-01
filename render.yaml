@@ -13,6 +13,12 @@ services:
         value: 3.11.9
       - key: ALLOWED_ORIGINS
         value: "*"
+      - key: MASTER_KEY
+        sync: false
+      - key: ADMIN_PIN
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false
 
   # Frontend Web (Next.js 16)
   - type: web
