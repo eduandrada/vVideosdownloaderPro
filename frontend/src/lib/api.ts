@@ -1,7 +1,7 @@
 /**
- * vVideosdownloaderPro v5.1.0 Auto-Hybrid API Client
- * Supports Automatic mode (auto-selects Local PC Engine when online, seamlessly falls back to Cloud on mobile/other PCs)
- * and Manual mode (explicit backend/LAN URL override).
+ * vVideosdownloaderPro v7.0.0 Auto-Hybrid API Client (PC + Mobile Wi-Fi / 4G-5G)
+ * - Desktop PC (Auto): probes Local PC Engine (127.0.0.1:8000) -> falls back to Cloud Render.
+ * - Mobile iPhone/Android (Auto): NEVER gets stuck on 127.0.0.1; probes optional saved Home Wi-Fi LAN IP -> seamlessly falls back to Cloud Render on 4G/5G or outside home.
  */
 
 import { APP_VERSION } from "@/lib/version";
@@ -14,6 +14,11 @@ export type EngineMode = "auto" | "manual";
 let _autoResolvedUrl: string | null = null;
 let _lastProbeTs = 0;
 const _PROBE_CACHE_MS = 20000;
+
+export function isMobileDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);
+}
 
 export function getEngineMode(): EngineMode {
   if (typeof window === "undefined") return "auto";
@@ -31,28 +36,64 @@ export function setEngineMode(mode: EngineMode) {
   }
 }
 
+export function getSavedLanUrl(): string {
+  if (typeof window === "undefined") return "";
+  return localStorage.getItem("vvideo_lan_api_url") || "";
+}
+
+export function setSavedLanUrl(url: string | null) {
+  if (typeof window === "undefined") return;
+  if (url && url.trim()) {
+    const clean = normalizeBaseUrl(url);
+    if (!clean.includes("127.0.0.1") && !clean.includes("localhost")) {
+      localStorage.setItem("vvideo_lan_api_url", clean);
+    }
+  } else {
+    localStorage.removeItem("vvideo_lan_api_url");
+  }
+  _autoResolvedUrl = null;
+  _lastProbeTs = 0;
+}
+
 function normalizeBaseUrl(raw: string): string {
   let clean = (raw || "").trim();
   if (!clean) return "";
   if (!clean.startsWith("http://") && !clean.startsWith("https://")) {
-    clean = `https://${clean}`;
+    // LAN IPs (192.168.x.x / 10.x.x.x / 172.16-31.x.x) use http:// by default
+    const isLanIp = /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|127\.0\.0\.1|localhost)/i.test(clean);
+    clean = `${isLanIp ? "http" : "https"}://${clean}`;
   }
   // Strip trailing slashes and accidental "/api" suffix to prevent "/api/api/analyze" 404s
   clean = clean.replace(/\/+$/, "").replace(/\/api$/i, "");
   return clean;
 }
 
+function isLoopbackUrl(u: string): boolean {
+  return u.includes("127.0.0.1") || u.includes("localhost");
+}
+
 export function getApiBaseUrl(): string {
+  const mobile = isMobileDevice();
+
   // 1. In Automatic mode, use the last auto-detected healthy engine if available
   if (typeof window !== "undefined" && getEngineMode() === "auto" && _autoResolvedUrl) {
-    return _autoResolvedUrl;
+    if (!(mobile && isLoopbackUrl(_autoResolvedUrl))) {
+      return _autoResolvedUrl;
+    }
   }
 
   // 2. Client-side manual override (only in Manual mode)
   if (typeof window !== "undefined" && getEngineMode() === "manual") {
     const custom = localStorage.getItem("vvideo_custom_api_url");
     if (custom && custom.trim()) {
-      return normalizeBaseUrl(custom);
+      const normalized = normalizeBaseUrl(custom);
+      // Self-heal mobile devices accidentally pointed at 127.0.0.1 (which is the phone itself!)
+      if (mobile && isLoopbackUrl(normalized)) {
+        localStorage.removeItem("vvideo_custom_api_url");
+        localStorage.setItem("vvideo_engine_mode", "auto");
+        return CLOUD_ENGINE_URL;
+      }
+      return normalized;
     }
   }
 
@@ -79,7 +120,17 @@ export function getApiBaseUrl(): string {
 export function setCustomApiUrl(url: string | null) {
   if (typeof window !== "undefined") {
     if (url && url.trim()) {
-      localStorage.setItem("vvideo_custom_api_url", normalizeBaseUrl(url));
+      const clean = normalizeBaseUrl(url);
+      if (isMobileDevice() && isLoopbackUrl(clean)) {
+        // Prevent locking a phone to 127.0.0.1
+        localStorage.removeItem("vvideo_custom_api_url");
+        return;
+      }
+      localStorage.setItem("vvideo_custom_api_url", clean);
+      // If user entered a LAN IP (192.168.x.x / 10.x.x.x), also remember it for Auto Wi-Fi mode
+      if (/^http:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(clean)) {
+        localStorage.setItem("vvideo_lan_api_url", clean);
+      }
     } else {
       localStorage.removeItem("vvideo_custom_api_url");
     }
@@ -95,15 +146,22 @@ export function getCustomApiUrl(): string {
 
 export function isUsingLocalEngine(): boolean {
   const base = getApiBaseUrl();
-  return base.includes("127.0.0.1") || base.includes("localhost");
+  return (
+    isLoopbackUrl(base) ||
+    /^http:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(base)
+  );
 }
 
-export async function probeLocalEngine(timeoutMs = 1000): Promise<boolean> {
-  if (typeof window === "undefined") return false;
+async function probeUrl(targetBase: string, timeoutMs = 950): Promise<boolean> {
+  if (typeof window === "undefined" || !targetBase) return false;
+  // Avoid mixed-content errors when an HTTPS page tries to fetch an HTTP LAN IP (non-loopback)
+  if (window.location.protocol === "https:" && targetBase.startsWith("http://") && !isLoopbackUrl(targetBase)) {
+    return false;
+  }
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const res = await fetch(`${LOCAL_ENGINE_URL}/api/health`, {
+    const res = await fetch(`${targetBase}/api/health`, {
       signal: controller.signal,
     });
     clearTimeout(timer);
@@ -113,9 +171,19 @@ export async function probeLocalEngine(timeoutMs = 1000): Promise<boolean> {
   }
 }
 
+export async function probeLocalEngine(timeoutMs = 1000): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  if (isMobileDevice()) {
+    const lan = getSavedLanUrl();
+    return lan ? probeUrl(lan, timeoutMs) : false;
+  }
+  return probeUrl(LOCAL_ENGINE_URL, timeoutMs);
+}
+
 /**
- * In Automatic mode, transparently detects whether Motor Local PC is online.
- * If online -> uses Local PC Engine (0 YouTube blocks); otherwise -> uses Cloud Engine seamlessly.
+ * In Automatic mode:
+ * - Desktop PC: transparently detects Motor Local PC (127.0.0.1:8000) -> falls back to Cloud Render.
+ * - Mobile (iPhone/Android): probes optional Home Wi-Fi LAN IP -> seamlessly uses Cloud Render on 4G/5G or outside home.
  */
 export async function resolveAutoEngine(force = false): Promise<string> {
   if (typeof window === "undefined") return LOCAL_ENGINE_URL;
@@ -126,8 +194,18 @@ export async function resolveAutoEngine(force = false): Promise<string> {
     return _autoResolvedUrl;
   }
 
-  const localAlive = await probeLocalEngine(900);
-  _autoResolvedUrl = localAlive ? LOCAL_ENGINE_URL : CLOUD_ENGINE_URL;
+  if (isMobileDevice()) {
+    const lan = getSavedLanUrl();
+    if (lan && (await probeUrl(lan, 850))) {
+      _autoResolvedUrl = lan;
+    } else {
+      _autoResolvedUrl = CLOUD_ENGINE_URL;
+    }
+  } else {
+    const localAlive = await probeUrl(LOCAL_ENGINE_URL, 900);
+    _autoResolvedUrl = localAlive ? LOCAL_ENGINE_URL : CLOUD_ENGINE_URL;
+  }
+
   _lastProbeTs = now;
   return _autoResolvedUrl;
 }
@@ -187,7 +265,9 @@ export async function apiFetch<T = unknown>(
     // that masks an offline local server as a confusing "404 Not Found".
     if (usingLocal) {
       throw new Error(
-        `El Motor Local PC (${LOCAL_ENGINE_URL}) está apagado o no responde. Ejecuta Iniciar_Motor_Local.bat en tu PC o cambia a "Nube Render" en Anti-Bloqueos.`
+        isMobileDevice()
+          ? `No se pudo conectar al Wi-Fi de tu PC (${getApiBaseUrl()}). Cambia a modo "Automático" o "Nube Render" para descargar por 4G/5G o Wi-Fi.`
+          : `El Motor Local PC (${LOCAL_ENGINE_URL}) está apagado o no responde. Ejecuta Iniciar_Motor_Local.bat en tu PC o cambia a "Nube Render" en Anti-Bloqueos.`
       );
     }
 

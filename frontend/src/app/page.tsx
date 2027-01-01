@@ -12,6 +12,7 @@ import {
   ClipboardPaste
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
+import { IntroSplash } from "@/components/IntroSplash";
 import { HeroInput } from "@/components/HeroInput";
 import { MediaCard } from "@/components/MediaCard";
 import { ProgressBar } from "@/components/ProgressBar";
@@ -23,6 +24,7 @@ import { APP_VERSION } from "@/lib/version";
 
 export default function Home() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [logoSynced, setLogoSynced] = useState(false);
 
   const {
     url,
@@ -53,8 +55,11 @@ export default function Home() {
         <div className="ambient-glow absolute bottom-[-10%] left-[-5%] w-[600px] h-[600px] rounded-full bg-indigo-600/10 blur-[140px]" />
       </div>
 
+      {/* Synchronized Intro Video -> Header Logo Transition */}
+      <IntroSplash onLogoLanded={() => setLogoSynced(true)} />
+
       {/* Navbar */}
-      <Navbar onOpenSettings={() => setIsSettingsOpen(true)} />
+      <Navbar onOpenSettings={() => setIsSettingsOpen(true)} logoSynced={logoSynced} />
 
       {/* Main Content Area */}
       <main className="relative z-10 flex-1 flex flex-col items-center pt-[calc(env(safe-area-inset-top,0px)+6.5rem)] sm:pt-36 px-4 sm:px-8 max-w-7xl mx-auto w-full">
@@ -247,12 +252,20 @@ export default function Home() {
           </button>
           <button
             type="button"
-            onClick={() => {
+            onClick={async () => {
               if (progressData) {
                 const el = document.getElementById("progress-tracker");
                 if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
               } else {
-                void pasteFromClipboard();
+                const pasted = await pasteFromClipboard();
+                if (!pasted) {
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                  const input = document.getElementById("hero-url-input") as HTMLInputElement | null;
+                  if (input) {
+                    input.focus();
+                    input.select();
+                  }
+                }
               }
             }}
             className="flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-emerald-300 active:bg-white/10 transition"

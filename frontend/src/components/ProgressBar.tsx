@@ -123,40 +123,69 @@ export function ProgressBar({ progressData, downloadError, onReset, onCancel }: 
     >
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
-        <div className="flex items-center gap-3">
-          <div className={`p-3 rounded-2xl ${
-            isCompleted 
-              ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" 
-              : isFailed 
-              ? "bg-red-500/10 text-red-400 border border-red-500/20"
-              : "bg-violet-500/10 text-violet-400 border border-violet-500/20 animate-pulse"
-          }`}>
-            {isCompleted ? (
-              <CheckCircle2 className="w-6 h-6" />
-            ) : isFailed ? (
-              <AlertCircle className="w-6 h-6" />
-            ) : status === "transcoding" ? (
-              <Cpu className="w-6 h-6 animate-spin" />
-            ) : (
-              <Download className="w-6 h-6 animate-bounce" />
-            )}
-          </div>
+        <div className="flex items-center gap-3.5">
+          {isCompleted ? (
+            /* referencias.png Panel 4: Radiating emerald check badge */
+            <motion.div
+              initial={{ scale: 0.65, rotate: -10 }}
+              animate={{ scale: 1, rotate: 0 }}
+              transition={{ type: "spring", stiffness: 280, damping: 16 }}
+              className="relative p-3 rounded-2xl bg-gradient-to-br from-emerald-500/25 to-teal-400/20 text-emerald-300 border border-emerald-400/45 shadow-[0_0_24px_rgba(16,185,129,0.4)]"
+            >
+              <span className="pointer-events-none absolute -inset-1 rounded-2xl border border-emerald-400/35 animate-ping opacity-30" />
+              <CheckCircle2 className="relative w-7 h-7 text-emerald-300" />
+            </motion.div>
+          ) : (
+            <div className={`p-3 rounded-2xl ${
+              isFailed 
+                ? "bg-red-500/10 text-red-400 border border-red-500/20"
+                : "bg-violet-500/10 text-violet-400 border border-violet-500/20 animate-pulse"
+            }`}>
+              {isFailed ? (
+                <AlertCircle className="w-6 h-6" />
+              ) : status === "transcoding" ? (
+                <Cpu className="w-6 h-6 animate-spin" />
+              ) : (
+                <Download className="w-6 h-6 animate-bounce" />
+              )}
+            </div>
+          )}
           <div>
-            <h3 className="text-lg font-bold text-white tracking-wide">
-              {isCompleted ? "¡Procesamiento Completado!" : isFailed ? "Error en el Procesamiento" : "Procesando Multimedia..."}
-            </h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className={`text-lg font-extrabold tracking-wide ${isCompleted ? "text-emerald-300" : "text-white"}`}>
+                {isCompleted ? "¡DESCARGA COMPLETADA!" : isFailed ? "Error en el Procesamiento" : "Procesando Multimedia..."}
+              </h3>
+              {isCompleted && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] font-bold uppercase tracking-wider">
+                  ✓ ¡Listo para ver!
+                </span>
+              )}
+            </div>
             <p className="text-xs sm:text-sm text-gray-400 mt-0.5">
               {progressData?.message || (downloadError ? downloadError : "Inicializando clúster de conversión...")}
             </p>
           </div>
         </div>
 
-        {/* Live Percentage Badge + Cancel Button */}
+        {/* Live Circular Ring + Percentage Badge + Cancel Button (referencias.png Panel 3) */}
         {!isFailed && (
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/5 border border-white/10 text-sm font-semibold text-cyan-300">
-              <Zap className="w-4 h-4 text-cyan-400" />
-              <span>{Math.round(progressPct)}%</span>
+          <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.06] border border-white/12 text-sm font-bold text-cyan-300">
+              <svg className="w-5 h-5 -rotate-90" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="9" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="2.5" />
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="9"
+                  fill="none"
+                  stroke={isCompleted ? "#34d399" : "#38bdf8"}
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeDasharray={56.55}
+                  strokeDashoffset={56.55 - (56.55 * Math.min(100, Math.max(0, progressPct))) / 100}
+                />
+              </svg>
+              <span className={isCompleted ? "text-emerald-300" : "text-cyan-300"}>{Math.round(progressPct)}%</span>
             </div>
             {!isCompleted && onCancel && (
               <button
@@ -171,17 +200,17 @@ export function ProgressBar({ progressData, downloadError, onReset, onCancel }: 
         )}
       </div>
 
-      {/* Progress Bar Track */}
-      <div className="relative w-full h-3.5 bg-black/40 rounded-full overflow-hidden p-0.5 border border-white/5 mb-6">
+      {/* Progress Bar Track (referencias.png Panel 3: luminous plasma wave) */}
+      <div className="relative w-full h-4 bg-black/50 rounded-full overflow-hidden p-0.5 border border-white/10 mb-6 shadow-inner">
         <div
           className={`h-full rounded-full transition-all duration-300 ${
             isCompleted
-              ? "bg-gradient-to-r from-emerald-500 to-teal-400 shadow-lg shadow-emerald-500/50"
+              ? "bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.6)]"
               : isFailed
               ? "bg-red-500"
-              : "bg-gradient-to-r from-violet-600 via-indigo-500 to-cyan-400 shadow-lg shadow-cyan-500/40"
+              : "plasma-progress shadow-[0_0_18px_rgba(56,189,248,0.55)]"
           }`}
-          style={{ width: `${Math.min(100, Math.max(isFailed ? 100 : 3, progressPct))}%` }}
+          style={{ width: `${Math.min(100, Math.max(isFailed ? 100 : 4, progressPct))}%` }}
         />
       </div>
 

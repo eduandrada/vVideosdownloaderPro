@@ -24,6 +24,8 @@ import {
   CLOUD_ENGINE_URL,
   probeLocalEngine,
   resolveAutoEngine,
+  isMobileDevice,
+  getSavedLanUrl,
 } from "@/lib/api";
 import { InstallPluginCard } from "@/components/InstallPluginCard";
 import { APP_VERSION } from "@/lib/version";
@@ -97,6 +99,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [browserSource, setBrowserSource] = useState<string>("");
   const [clearingCookies, setClearingCookies] = useState(false);
   const [prevOpen, setPrevOpen] = useState(isOpen);
+  const mobile = isMobileDevice();
 
   if (isOpen !== prevOpen) {
     setPrevOpen(isOpen);
@@ -392,7 +395,9 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               </span>
             </div>
             <p className="text-[11px] text-gray-300 leading-relaxed">
-              El sistema detecta automáticamente si tu PC tiene el motor local activo (0 bloqueos en YouTube) o cambia sin interrupciones a la nube en iPhone/Android y otras PCs. Tus cookies se almacenan cifradas con <strong>Fernet AES</strong> y nunca se exponen en la web.
+              {mobile
+                ? "Modo Móvil Inteligente: detecta automáticamente si estás en casa con tu PC encendida o fuera de casa en 4G/5G (Nube Render) para descargar sin cortes en Facebook, Instagram, TikTok, X y YouTube."
+                : "El sistema detecta automáticamente si tu PC tiene el motor local activo (0 bloqueos en YouTube) o cambia sin interrupciones a la nube en iPhone/Android y otras PCs. Tus cookies se almacenan cifradas con Fernet AES y nunca se exponen en la web."}
             </p>
           </div>
         )}
@@ -420,20 +425,35 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => handleQuickSwitch(LOCAL_ENGINE_URL)}
-              className={`px-3 py-2 rounded-xl border text-[11px] font-semibold transition text-left flex items-center justify-between gap-1 ${
-                apiUrlInput.includes("127.0.0.1") || apiUrlInput.includes("localhost")
-                  ? "bg-emerald-500/15 border-emerald-400/50 text-emerald-200"
-                  : "bg-white/[0.03] border-white/10 text-gray-300 hover:bg-white/[0.07]"
-              }`}
-            >
-              <span>🏠 Motor Local PC</span>
-              <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${localEngineDetected ? "bg-emerald-500/20 text-emerald-300" : "bg-white/5 text-gray-500"}`}>
-                {localEngineDetected ? "Activo" : "0 Bloq."}
-              </span>
-            </button>
+            {mobile ? (
+              <button
+                type="button"
+                onClick={() => handleQuickSwitch(getSavedLanUrl() || "http://192.168.100.2:8000")}
+                className={`px-3 py-2 rounded-xl border text-[11px] font-semibold transition text-left flex items-center justify-between gap-1 ${
+                  /^http:\/\/(192\.168\.|10\.|172\.)/.test(apiUrlInput)
+                    ? "bg-emerald-500/15 border-emerald-400/50 text-emerald-200"
+                    : "bg-white/[0.03] border-white/10 text-gray-300 hover:bg-white/[0.07]"
+                }`}
+              >
+                <span>📶 Wi-Fi PC Casa</span>
+                <span className="text-[10px] text-emerald-300">LAN</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleQuickSwitch(LOCAL_ENGINE_URL)}
+                className={`px-3 py-2 rounded-xl border text-[11px] font-semibold transition text-left flex items-center justify-between gap-1 ${
+                  apiUrlInput.includes("127.0.0.1") || apiUrlInput.includes("localhost")
+                    ? "bg-emerald-500/15 border-emerald-400/50 text-emerald-200"
+                    : "bg-white/[0.03] border-white/10 text-gray-300 hover:bg-white/[0.07]"
+                }`}
+              >
+                <span>🏠 Motor Local PC</span>
+                <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${localEngineDetected ? "bg-emerald-500/20 text-emerald-300" : "bg-white/5 text-gray-500"}`}>
+                  {localEngineDetected ? "Activo" : "0 Bloq."}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => handleQuickSwitch(CLOUD_ENGINE_URL)}
@@ -444,12 +464,14 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               }`}
             >
               <span>☁️ Nube Render</span>
-              <span className="text-[10px] text-gray-400">Móvil</span>
+              <span className="text-[10px] text-gray-400">4G/5G</span>
             </button>
           </div>
 
           <p className="text-[11px] text-gray-400">
-            Para YouTube 4K sin bloqueos de IP de datacenter en PC, ejecuta <code className="text-emerald-300">Iniciar_Motor_Local.bat</code> y selecciona <strong>Motor Local PC</strong>.
+            {mobile
+              ? "En iPhone/Android usa Nube Render (funciona con Wi-Fi y 4G/5G fuera de casa) o ingresa la IP Wi-Fi de tu PC (ej. http://192.168.100.2:8000) nunca 127.0.0.1."
+              : <>Para YouTube 4K sin bloqueos de IP de datacenter en PC, ejecuta <code className="text-emerald-300">Iniciar_Motor_Local.bat</code> y selecciona <strong>Motor Local PC</strong>.</>}
           </p>
 
           <div className="flex flex-col sm:flex-row gap-2">

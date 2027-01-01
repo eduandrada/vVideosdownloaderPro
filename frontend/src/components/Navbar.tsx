@@ -1,16 +1,23 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { Zap, ShieldCheck, Volume2, VolumeX } from "lucide-react";
-import { apiFetch, getApiBaseUrl, getEngineMode, isUsingLocalEngine, resolveAutoEngine } from "@/lib/api";
+import { ShieldCheck, Volume2, VolumeX } from "lucide-react";
+import {
+  apiFetch,
+  getApiBaseUrl,
+  getEngineMode,
+  isUsingLocalEngine,
+  resolveAutoEngine,
+} from "@/lib/api";
 import { APP_VERSION } from "@/lib/version";
 import { areSoundsEnabled, playClickSound, setSoundsEnabled } from "@/lib/sounds";
 
 interface NavbarProps {
   onOpenSettings: () => void;
+  logoSynced?: boolean;
 }
 
-export function Navbar({ onOpenSettings }: NavbarProps) {
+export function Navbar({ onOpenSettings, logoSynced = true }: NavbarProps) {
   const [isLive, setIsLive] = useState(false);
   const [ytReady, setYtReady] = useState<boolean | null>(null);
   const [isLocal, setIsLocal] = useState(false);
@@ -66,17 +73,32 @@ export function Navbar({ onOpenSettings }: NavbarProps) {
   return (
     <header className="w-full fixed top-0 left-0 z-40 px-3 sm:px-8 pt-safe pb-2 sm:py-4">
       <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 bg-[#080A11]/88 backdrop-blur-2xl rounded-2xl px-3 sm:px-5 py-2.5 sm:py-3 border border-white/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_12px_32px_rgba(0,0,0,0.45)]">
-        {/* Brand Logo */}
+        {/* Brand Logo (Transparent PNG with contrast & synchronized intro landing) */}
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-violet-600 via-indigo-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-violet-500/30 flex-shrink-0">
-            <Zap className="w-4 h-4 sm:w-5 sm:h-5 text-white fill-white" />
+          <div
+            id="navbar-brand-logo"
+            className={`relative w-9 h-9 sm:w-11 sm:h-11 flex items-center justify-center flex-shrink-0 transition-transform duration-500 ${
+              logoSynced ? "scale-100 opacity-100" : "scale-75 opacity-0"
+            }`}
+          >
+            {/* Subtle neon contrast halo behind transparent logo */}
+            <span
+              className={`pointer-events-none absolute inset-0 rounded-xl bg-gradient-to-tr from-violet-500/35 via-indigo-500/20 to-cyan-400/35 blur-md transition-opacity duration-700 ${
+                logoSynced ? "opacity-100" : "opacity-0"
+              }`}
+            />
+            <img
+              src="/logo-mark.png"
+              alt="vVideosdownloaderPro"
+              className="relative w-full h-full object-contain brightness-110 contrast-115 drop-shadow-[0_0_10px_rgba(56,189,248,0.65)] hover:scale-105 transition-transform duration-300"
+            />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 sm:gap-2">
-              <span className="font-black text-sm sm:text-xl tracking-tight text-white truncate">
+              <span className="font-black text-[13px] sm:text-xl tracking-tight text-white truncate">
                 vVideos<span className="text-gradient">downloaderPro</span>
               </span>
-              <span className="hidden xs:inline-block sm:inline-block px-1.5 py-0.5 rounded-full bg-violet-500/20 text-cyan-300 border border-violet-500/30 text-[9px] sm:text-[10px] font-bold tracking-wider uppercase flex-shrink-0">
+              <span className="hidden sm:inline-block px-1.5 py-0.5 rounded-full bg-violet-500/20 text-cyan-300 border border-violet-500/30 text-[10px] font-bold tracking-wider uppercase flex-shrink-0">
                 v{APP_VERSION}
               </span>
             </div>

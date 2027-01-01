@@ -5,7 +5,12 @@ import confetti from "canvas-confetti";
 import { MediaMetadata, TaskProgress, DownloadOptions, PlatformInfo } from "@/types/media";
 import { ApiError, apiFetch, getApiUrl } from "@/lib/api";
 import { sanitizeMediaUrl } from "@/lib/url";
-import { playErrorSound, playReadySound, playSuccessSound } from "@/lib/sounds";
+import { playErrorSound, playPasteSound, playReadySound, playSuccessSound } from "@/lib/sounds";
+
+function extractUrlFromText(raw: string): string | null {
+  const m = (raw || "").match(/https?:\/\/[^\s"'<>]+/i);
+  return m ? m[0].trim() : null;
+}
 
 // Client-side quick platform detection regex
 export function detectPlatformClient(url: string): PlatformInfo {
@@ -126,24 +131,25 @@ export function useMediaDownloader() {
     }
   }, [analyzeUrl]);
 
-  // Smart Paste Handler
+  // Smart Paste Handler (extracts URLs even from mobile share text like "Mira este video https://...")
   const pasteFromClipboard = useCallback(async () => {
     try {
-      if (typeof navigator !== "undefined" && navigator.clipboard) {
+      if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.readText === "function") {
         const text = await navigator.clipboard.readText();
-        const trimmed = text.trim();
-        if (trimmed && (trimmed.startsWith("http://") || trimmed.startsWith("https://"))) {
-          const cleanUrl = sanitizeMediaUrl(trimmed);
+        const extracted = extractUrlFromText(text);
+        if (extracted) {
+          const cleanUrl = sanitizeMediaUrl(extracted);
           setUrl(cleanUrl);
           lastClipboardUrlRef.current = cleanUrl;
           setAutoPasteNotification(cleanUrl);
+          playPasteSound();
           setTimeout(() => setAutoPasteNotification(null), 3500);
           analyzeUrl(cleanUrl);
           return cleanUrl;
         }
       }
     } catch {
-      // Clipboard permission denied or unsupported
+      // Clipboard permission denied or unsupported (e.g. iOS Safari)
     }
     return null;
   }, [analyzeUrl]);
@@ -204,16 +210,19 @@ export function useMediaDownloader() {
     // Global Paste Listener (Ctrl+V anywhere on screen)
     const handleGlobalPaste = (e: ClipboardEvent) => {
       const target = e.target as HTMLElement;
-      if (target && target.tagName === "INPUT" && (target as HTMLInputElement).type === "text") {
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
         return; // Handled directly by the input element
       }
-      const text = e.clipboardData?.getData("text")?.trim();
-      if (text && (text.startsWith("http://") || text.startsWith("https://"))) {
-        setUrl(text);
-        lastClipboardUrlRef.current = text;
-        setAutoPasteNotification(text);
+      const raw = e.clipboardData?.getData("text")?.trim() || "";
+      const extracted = extractUrlFromText(raw);
+      if (extracted) {
+        const cleanUrl = sanitizeMediaUrl(extracted);
+        setUrl(cleanUrl);
+        lastClipboardUrlRef.current = cleanUrl;
+        setAutoPasteNotification(cleanUrl);
+        playPasteSound();
         setTimeout(() => setAutoPasteNotification(null), 4000);
-        analyzeUrl(text);
+        analyzeUrl(cleanUrl);
       }
     };
 

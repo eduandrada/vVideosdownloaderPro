@@ -97,3 +97,36 @@ html, body {
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
+
+/* referencias.png Panel 3: Luminous plasma shimmer inside progress bar */
+@keyframes plasmaWave {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.plasma-progress {
+  background: linear-gradient(90deg, #7c3aed, #38bdf8, #818cf8, #22d3ee, #7c3aed);
+  background-size: 240% 100%;
+  animation: plasmaWave 2.2s ease-in-out infinite;
+}
+
+/* referencias.png Panel 2: Dashed glowing paste ring */
+@keyframes dashGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25), 0 0 22px rgba(139, 92, 246, 0.22);
+  }
+  50% {
+    box-shadow: 0 0 0 1.5px rgba(56, 189, 248, 0.65), 0 0 32px rgba(56, 189, 248, 0.35);
+  }
+}
+
+.paste-glow-active {
+  animation: dashGlow 1.8s ease-in-out infinite;
+}
