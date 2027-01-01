@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "vVideosdownloaderPro — Detector & Descarga 1-Clic",
-  "version": "7.2.0",
-  "description": "Botón de descarga 1-clic estilo SaveFrom dentro de YouTube, Instagram, Facebook, TikTok y X, más sincronización segura de sesión.",
-  "permissions": ["cookies", "tabs", "activeTab", "scripting", "storage"],
+  "version": "7.3.0",
+  "description": "Botón de descarga 1-clic estilo SaveFrom dentro de YouTube, Instagram, Facebook, TikTok y X, más sincronización automática segura de cookies.",
+  "permissions": ["cookies", "storage", "alarms", "activeTab", "tabs", "scripting"],
   "host_permissions": [
     "https://*.youtube.com/*",
     "https://music.youtube.com/*",
@@ -13,6 +13,7 @@
     "https://*.tiktok.com/*",
     "https://*.x.com/*",
     "https://*.twitter.com/*",
+    "https://vvideosdownloaderpro.onrender.com/*",
     "https://vvideosdownloaderpro-1.onrender.com/*",
     "http://localhost:*/*",
     "http://127.0.0.1:*/*"

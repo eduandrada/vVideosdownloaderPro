@@ -16,7 +16,7 @@
             <p class="subtitle">Detector inteligente de sesión</p>
           </div>
         </div>
-        <span class="badge">v1.3</span>
+        <span class="badge">v7.3</span>
       </header>
 
       <section class="card">
@@ -40,6 +40,30 @@
         <p class="hint">
           Solo se envían al backend o se descargan cuando pulsas estos botones.
         </p>
+      </section>
+
+      <section class="card">
+        <div class="card-title">Sync Cookies (Admin)</div>
+        <div class="input-row">
+          <input
+            id="admin-token"
+            type="password"
+            placeholder="Admin Token (X-Admin-Token)"
+            autocomplete="off"
+          />
+          <button id="btn-save-admin" class="btn btn-small">Guardar</button>
+        </div>
+        <label class="toggle-row">
+          <input id="auto-sync-toggle" type="checkbox" />
+          <span>Auto-sync cada 6 horas</span>
+        </label>
+        <div class="last-sync-row">
+          <span>Última sync:</span>
+          <strong id="last-sync-val">Nunca</strong>
+        </div>
+        <button id="btn-admin-sync-now" class="btn btn-secondary">
+          Sincronizar ahora
+        </button>
       </section>
 
       <section class="card">

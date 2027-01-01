@@ -169,7 +169,8 @@ h1 {
   gap: 6px;
 }
 
-input[type="url"] {
+input[type="url"],
+input[type="password"] {
   flex: 1;
   min-width: 0;
   background: rgba(0, 0, 0, 0.45);
@@ -179,6 +180,35 @@ input[type="url"] {
   padding: 6px 8px;
   font-size: 11px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: #d1d5db;
+  cursor: pointer;
+}
+
+.toggle-row input[type="checkbox"] {
+  accent-color: #06b6d4;
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+}
+
+.last-sync-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  color: #9ca3af;
+}
+
+.last-sync-row strong {
+  color: #67e8f9;
+  font-weight: 700;
 }
 
 .hint {

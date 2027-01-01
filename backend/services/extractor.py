@@ -4,8 +4,9 @@ import os
 import random
 import re
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -22,6 +23,7 @@ from config import (
     get_ffmpeg_path,
     is_safe_public_url,
 )
+from cookies_manager import cookies_manager
 from services.cookie_vault import temporary_cookiefile, vault_exists_and_nonempty
 from services.diagnostics import build_diagnostic_error, classify_raw_error
 from services.runtime_probe import probe_runtime_capabilities
@@ -59,6 +61,23 @@ def set_local_browser_source(browser: Optional[str]) -> Optional[str]:
 def _requires_instagram_auth(url: str) -> bool:
     lower = (url or "").lower()
     return "instagram.com/stories/" in lower or "instagram.com/s/" in lower
+
+
+@contextmanager
+def _isolated_cookiefile(use_cookies: bool) -> Iterator[Optional[str]]:
+    """
+    Use CookiesManager rotating pool (/tmp/ytdlp_cookies_<uuid4>.txt) when populated,
+    falling back seamlessly to the encrypted vault temporary file when pool is empty.
+    """
+    if not use_cookies:
+        yield None
+        return
+    if cookies_manager.has_cookies():
+        with cookies_manager.temp_cookie_file() as pool_ck:
+            yield pool_ck
+        return
+    with temporary_cookiefile() as vault_ck:
+        yield vault_ck
 _LAST_DIAGNOSTIC: Dict[str, Any] = {
     "timestamp": None,
     "status": "idle",
@@ -466,7 +485,7 @@ class MediaExtractor:
         # Pre-flight auth check: avoid raw yt-dlp error on Instagram Stories when no session is configured
         if _requires_instagram_auth(clean_url):
             ig_authed = bool(cookie_report.get("platforms", {}).get("instagram", {}).get("authenticated"))
-            if not ig_authed and not local_browser:
+            if not ig_authed and not local_browser and not cookies_manager.has_cookies():
                 http_status, structured = build_diagnostic_error(
                     "AUTH_REQUIRED",
                     detail="Instagram Stories requiere una sesión autenticada de Instagram (cookies sessionid/ds_user_id).",
@@ -486,27 +505,38 @@ class MediaExtractor:
 
         def _build_attempts(cand_list: List[str], is_yt: bool) -> List[Tuple[str, bool, bool, Optional[List[str]], bool, float]]:
             # Each tuple: (url, desktop_ua, use_impersonate, youtube_clients, use_cookies, per_attempt_timeout_s)
+            pool_rotations = max(1, len(cookies_manager._raw_pool))
+            has_any_cookies = cookies_manager.has_cookies() or (
+                cookie_report["loaded"] and cookie_report["youtube_session_detected"]
+            )
             if is_yt:
-                if cookie_report["loaded"] and cookie_report["youtube_session_detected"]:
-                    return [
-                        # Attempt 1: Native yt-dlp 2026 default (visionos/web/tv + EJS JS runtime) with cookies
-                        (cand_list[0], True, False, None, True, 11.0),
-                        # Attempt 2: TV / Safari / mweb fallback with cookies & rotated UA
-                        (cand_list[0], False, False, ["tv", "web_safari", "mweb"], True, 9.0),
-                        # Attempt 3: Android + Web fallback (reduces datacenter IP blocks for public videos)
-                        (cand_list[0], False, False, ["android", "web", "android_vr"], False, 8.0),
-                    ]
-                return [
-                    (cand_list[0], True, False, None, False, 11.0),
-                    (cand_list[0], False, False, ["android", "web", "ios"], False, 9.0),
+                # Step 1 (No cookies — preserves sessions): try android_vr, ios, web first
+                plan: List[Tuple[str, bool, bool, Optional[List[str]], bool, float]] = [
+                    (cand_list[0], False, False, ["android_vr", "ios", "web"], False, 10.0),
                 ]
-            return [
-                (cand, True, True, None, True, 12.0) for cand in cand_list[:2]
+                # Step 2 (Automatic fallback with rotating temporary cookies): iterate up to pool size
+                if has_any_cookies:
+                    for rot_idx in range(pool_rotations):
+                        clients = None if rot_idx == 0 else ["tv", "web_safari", "mweb"]
+                        plan.append((cand_list[0], rot_idx == 0, False, clients, True, 10.0))
+                else:
+                    plan.append((cand_list[0], True, False, None, False, 10.0))
+                return plan
+
+            # Non-YouTube platforms: Step 1 direct, Step 2 rotating cookies fallback
+            plan_other: List[Tuple[str, bool, bool, Optional[List[str]], bool, float]] = [
+                (cand_list[0], True, True, None, False, 10.0),
             ]
+            for rot_idx in range(pool_rotations):
+                cand = cand_list[min(rot_idx, len(cand_list) - 1)]
+                plan_other.append((cand, True, True, None, True, 11.0))
+            return plan_other
 
         is_youtube = platform_info["id"] == "youtube"
         proxy_configured = bool(self._get_random_proxy())
         _, cookie_bytes = vault_exists_and_nonempty()
+        if cookie_bytes == 0 and cookies_manager.has_cookies():
+            cookie_bytes = len(cookies_manager._raw_pool[0].encode("utf-8"))
         winning_client = "auto"
         used_cookies_final = False
         attempts_log: List[Dict[str, Any]] = []
@@ -519,7 +549,7 @@ class MediaExtractor:
             use_cookies: bool,
             sock_timeout: int,
         ) -> Optional[Dict[str, Any]]:
-            with temporary_cookiefile() as ck_path:
+            with _isolated_cookiefile(use_cookies) as ck_path:
                 ydl_opts = self._get_base_ydl_opts(
                     {"skip_download": True},
                     use_desktop_ua=desktop_ua,
@@ -948,21 +978,24 @@ class MediaExtractor:
 
         def _run_dl() -> Tuple[Path, Dict[str, Any]]:
             last_err: Optional[Exception] = None
+            pool_rotations = max(1, len(cookies_manager._raw_pool))
             if is_youtube:
+                # Step 1 (No cookies — preserves sessions): android_vr, ios, web
                 attempts: List[Tuple[str, bool, bool, Optional[List[str]], bool]] = [
-                    (candidates[0], True, False, None, True),
-                    (candidates[0], False, False, ["tv", "web_safari", "mweb"], True),
-                    (candidates[0], False, False, ["visionos", "android_vr", "ios"], False),
+                    (candidates[0], False, False, ["android_vr", "ios", "web"], False),
                 ]
+                # Step 2 (Fallback with circular cookie rotation per attempt)
+                for rot_idx in range(pool_rotations):
+                    clients = None if rot_idx == 0 else ["tv", "web_safari", "mweb"]
+                    attempts.append((candidates[0], rot_idx == 0, False, clients, True))
             else:
-                attempts = [
-                    (cand, True, True, None, True) for cand in candidates
-                ] + [
-                    (candidates[0], False, False, None, True)
-                ]
+                attempts = [(candidates[0], True, True, None, False)]
+                for rot_idx in range(pool_rotations):
+                    cand = candidates[min(rot_idx, len(candidates) - 1)]
+                    attempts.append((cand, True, True, None, True))
 
-            with temporary_cookiefile() as ck_path:
-                for cand_url, desktop_ua, use_imp, yt_clients, use_cookies in attempts:
+            for cand_url, desktop_ua, use_imp, yt_clients, use_cookies in attempts:
+                with _isolated_cookiefile(use_cookies) as ck_path:
                     try:
                         full_opts = self._get_base_ydl_opts(
                             ydl_opts,

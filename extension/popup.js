@@ -242,6 +242,50 @@ async function init() {
   const apiAuthedSet = await fetchBackendAuthedPlatforms(getApiUrl());
   await renderSessionStatuses(apiAuthedSet);
 
+  // Admin Auto-Sync section initialization
+  const adminTokenInput = document.getElementById("admin-token");
+  const autoSyncToggle = document.getElementById("auto-sync-toggle");
+  const lastSyncEl = document.getElementById("last-sync-val");
+  const adminStore = await chrome.storage.local.get(["adminToken", "autoSyncEnabled", "lastSync"]);
+  if (adminTokenInput && adminStore.adminToken) adminTokenInput.value = adminStore.adminToken;
+  if (autoSyncToggle) autoSyncToggle.checked = Boolean(adminStore.autoSyncEnabled);
+  if (lastSyncEl) lastSyncEl.textContent = adminStore.lastSync || "Nunca";
+
+  document.getElementById("btn-save-admin")?.addEventListener("click", async () => {
+    const token = (adminTokenInput?.value || "").trim();
+    await chrome.storage.local.set({ adminToken: token });
+    setStatus(token ? "Admin Token guardado localmente." : "Admin Token eliminado.");
+  });
+
+  autoSyncToggle?.addEventListener("change", async () => {
+    const enabled = Boolean(autoSyncToggle.checked);
+    await chrome.storage.local.set({ autoSyncEnabled: enabled });
+    setStatus(enabled ? "Auto-sync cada 6h activado." : "Auto-sync desactivado.");
+  });
+
+  document.getElementById("btn-admin-sync-now")?.addEventListener("click", async () => {
+    const btn = document.getElementById("btn-admin-sync-now");
+    const token = (adminTokenInput?.value || "").trim();
+    if (token) {
+      await chrome.storage.local.set({ adminToken: token });
+    }
+    btn.disabled = true;
+    btn.textContent = "Sincronizando...";
+    try {
+      const res = await chrome.runtime.sendMessage({ action: "SYNC_NOW" });
+      if (!res?.ok) {
+        throw new Error(res?.error || "Error al sincronizar.");
+      }
+      if (lastSyncEl && res.lastSync) lastSyncEl.textContent = res.lastSync;
+      setStatus(`Sync Admin OK (${res.count || 0} cookies, ${res.cookies_cargadas || 1} bloque).`);
+    } catch (err) {
+      setStatus(`Error Admin Sync: ${err.message}`, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Sincronizar ahora";
+    }
+  });
+
   openBtn.addEventListener("click", async () => {
     const apiUrl = getApiUrl();
     const platform = detectPlatformFromUrl(activeTabUrl);

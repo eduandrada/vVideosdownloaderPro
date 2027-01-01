@@ -1,18 +1,22 @@
 import asyncio
 import gc
+import hmac
 import os
 import re as _re
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import BaseModel
 
-from config import ALLOWED_ORIGINS, APP_VERSION, TEMP_DIR, bootstrap_cookies_from_env
+from config import ALLOWED_ORIGINS, APP_VERSION, COOKIES_FILE, TEMP_DIR, bootstrap_cookies_from_env
+from cookies_manager import cookies_manager
 from routers.download import router as download_router
+from services.cookie_vault import save_encrypted_cookies
 from services.task_manager import task_manager
 
 # Anti-traffic & memory guard settings
@@ -130,6 +134,170 @@ async def private_network_access_and_rate_limit_middleware(request: Request, cal
 
 # Mount routes
 app.include_router(download_router)
+
+
+# ---------------------------------------------------------------------------
+# Admin Hot-Reload Cookie Pool Endpoints (Extension + Mobile Panel)
+# ---------------------------------------------------------------------------
+class AdminUpdateCookiesRequest(BaseModel):
+    cookies_txt: str
+
+
+@app.post("/admin/update-cookies")
+async def admin_update_cookies(
+    payload: AdminUpdateCookiesRequest,
+    x_admin_token: str = Header(default="", alias="X-Admin-Token"),
+):
+    expected_token = os.getenv("ADMIN_TOKEN", "").strip()
+    if not expected_token or not hmac.compare_digest(x_admin_token.strip(), expected_token):
+        raise HTTPException(status_code=403, detail="Token de administrador inválido o no configurado.")
+
+    loaded_blocks = cookies_manager.update_cookies(payload.cookies_txt)
+    # Keep encrypted vault synchronized with first block so /api/health & /api/cookies/status stay accurate
+    first_block = cookies_manager.get_next_cookie_content()
+    if first_block:
+        try:
+            save_encrypted_cookies(first_block.encode("utf-8"), COOKIES_FILE)
+        except Exception:
+            pass
+    print(f"[admin] Pool de cookies actualizado en caliente: {loaded_blocks} bloque(s) cargado(s).")
+    return {"status": "ok", "cookies_cargadas": loaded_blocks}
+
+
+@app.get("/admin/cookies-ui", response_class=HTMLResponse)
+async def admin_cookies_ui():
+    return HTMLResponse(
+        content=f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Admin Cookies — vVideosdownloaderPro v{APP_VERSION}</title>
+  <style>
+    * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    body {{
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #06070b; color: #f1f5f9; min-height: 100dvh;
+      display: flex; align-items: center; justify-content: center;
+      padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+    }}
+    .card {{
+      width: 100%; max-width: 560px; background: #0d101b;
+      border: 1px solid rgba(255,255,255,0.12); border-radius: 20px;
+      padding: 20px; box-shadow: 0 20px 50px rgba(0,0,0,0.55);
+      display: flex; flex-direction: column; gap: 14px;
+    }}
+    h1 {{ font-size: 18px; font-weight: 800; color: #fff; }}
+    .sub {{ font-size: 12px; color: #94a3b8; line-height: 1.45; }}
+    label {{ font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #67e8f9; display: block; margin-bottom: 6px; }}
+    input[type="password"], input[type="file"], textarea {{
+      width: 100%; background: #060811; color: #f8fafc;
+      border: 1px solid rgba(255,255,255,0.14); border-radius: 12px;
+      padding: 12px; font-size: 16px; outline: none;
+    }}
+    input[type="password"]:focus, textarea:focus {{ border-color: #38bdf8; }}
+    textarea {{
+      min-height: 200px; resize: vertical;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px;
+    }}
+    button {{
+      width: 100%; padding: 14px; border: none; border-radius: 14px; cursor: pointer;
+      background: linear-gradient(90deg, #7c3aed, #06b6d4); color: #fff;
+      font-size: 15px; font-weight: 800; letter-spacing: .02em;
+    }}
+    button:disabled {{ opacity: 0.5; cursor: not-allowed; }}
+    .msg {{
+      padding: 12px; border-radius: 12px; font-size: 13px; font-weight: 600;
+      display: none; line-height: 1.4;
+    }}
+    .msg.ok {{ display: block; background: rgba(16,185,129,0.14); border: 1px solid rgba(52,211,153,0.4); color: #6ee7b7; }}
+    .msg.err {{ display: block; background: rgba(239,68,68,0.14); border: 1px solid rgba(248,113,113,0.4); color: #fca5a5; }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div>
+      <h1>🔐 Panel Admin de Cookies (v{APP_VERSION})</h1>
+      <p class="sub">Actualiza en caliente el pool rotativo de cookies Netscape para yt-dlp sin reiniciar Render. Usa <code>---COOKIE_SPLIT---</code> para separar múltiples cuentas.</p>
+    </div>
+
+    <div>
+      <label for="token">Admin Token (X-Admin-Token)</label>
+      <input id="token" type="password" placeholder="Ingresa ADMIN_TOKEN" autocomplete="off" />
+    </div>
+
+    <div>
+      <label for="fileInput">Cargar archivo cookies.txt (opcional)</label>
+      <input id="fileInput" type="file" accept=".txt,text/plain" />
+    </div>
+
+    <div>
+      <label for="cookiesText">Contenido Netscape HTTP Cookie File</label>
+      <textarea id="cookiesText" placeholder="# Netscape HTTP Cookie File&#10;.youtube.com&#9;TRUE&#9;/&#9;TRUE&#9;..."></textarea>
+    </div>
+
+    <button id="submitBtn" type="button">Actualizar Cookies en Caliente</button>
+    <div id="statusMsg" class="msg"></div>
+  </div>
+
+  <script>
+    const fileInput = document.getElementById("fileInput");
+    const cookiesText = document.getElementById("cookiesText");
+    const tokenInput = document.getElementById("token");
+    const submitBtn = document.getElementById("submitBtn");
+    const statusMsg = document.getElementById("statusMsg");
+
+    fileInput.addEventListener("change", (e) => {{
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {{ cookiesText.value = String(reader.result || ""); }};
+      reader.readAsText(file);
+    }});
+
+    submitBtn.addEventListener("click", async () => {{
+      const token = tokenInput.value.trim();
+      const text = cookiesText.value.trim();
+      statusMsg.className = "msg";
+      if (!token) {{
+        statusMsg.className = "msg err";
+        statusMsg.textContent = "Ingresa el ADMIN_TOKEN.";
+        return;
+      }}
+      if (!text) {{
+        statusMsg.className = "msg err";
+        statusMsg.textContent = "Pega o carga el contenido de cookies.txt.";
+        return;
+      }}
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Enviando...";
+      try {{
+        const resp = await fetch("/admin/update-cookies", {{
+          method: "POST",
+          headers: {{
+            "Content-Type": "application/json",
+            "X-Admin-Token": token
+          }},
+          body: JSON.stringify({{ cookies_txt: text }})
+        }});
+        const data = await resp.json().catch(() => ({{}}));
+        if (!resp.ok) {{
+          throw new Error(data.detail || ("HTTP " + resp.status));
+        }}
+        statusMsg.className = "msg ok";
+        statusMsg.textContent = "✅ Pool actualizado con éxito. Bloques de cookies cargados: " + data.cookies_cargadas;
+      }} catch (err) {{
+        statusMsg.className = "msg err";
+        statusMsg.textContent = "❌ Error: " + (err.message || err);
+      }} finally {{
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Actualizar Cookies en Caliente";
+      }}
+    }});
+  </script>
+</body>
+</html>"""
+    )
 
 
 @app.exception_handler(Exception)
