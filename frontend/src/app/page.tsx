@@ -17,6 +17,7 @@ import { HeroInput } from "@/components/HeroInput";
 import { MediaCard } from "@/components/MediaCard";
 import { ProgressBar } from "@/components/ProgressBar";
 import { SettingsModal } from "@/components/SettingsModal";
+import { AdminSecretModal } from "@/components/AdminSecretModal";
 import { Footer } from "@/components/Footer";
 import { InstallPluginCard } from "@/components/InstallPluginCard";
 import { useMediaDownloader } from "@/hooks/useMediaDownloader";
@@ -230,6 +231,9 @@ export default function Home() {
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
       />
+
+      {/* Hidden PC-only Admin Console (Ctrl + Q) */}
+      <AdminSecretModal />
 
       {/* Footer */}
       <div className="pb-20 sm:pb-0">

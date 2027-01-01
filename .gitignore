@@ -17,10 +17,15 @@ backend/temp/*
 !backend/temp/.gitkeep
 backend/logs/*
 backend/cookies.txt
+backend/cookies.enc
 backend/cookies_ua.txt
 backend/cookies.vault.enc
 backend/cookies.key
+backend/.anti_block_settings.json
+cookies.txt
+cookies.enc
 *cookies*.txt
+*.enc
 *.vault.enc
 *.key
 /*.zip

@@ -24,6 +24,7 @@ from config import (
     is_safe_public_url,
 )
 from cookies_manager import cookies_manager
+from crypto_cookies import crypto_cookies
 from services.cookie_vault import temporary_cookiefile, vault_exists_and_nonempty
 from services.diagnostics import build_diagnostic_error, classify_raw_error
 from services.runtime_probe import probe_runtime_capabilities
@@ -67,7 +68,7 @@ def _requires_instagram_auth(url: str) -> bool:
 def _isolated_cookiefile(use_cookies: bool) -> Iterator[Optional[str]]:
     """
     Use CookiesManager rotating pool (/tmp/ytdlp_cookies_<uuid4>.txt) when populated,
-    falling back seamlessly to the encrypted vault temporary file when pool is empty.
+    then Fernet-encrypted cookies.enc (ephemeral decrypted file), falling back to legacy vault.
     """
     if not use_cookies:
         yield None
@@ -76,6 +77,13 @@ def _isolated_cookiefile(use_cookies: bool) -> Iterator[Optional[str]]:
         with cookies_manager.temp_cookie_file() as pool_ck:
             yield pool_ck
         return
+    if crypto_cookies.has_cookies():
+        try:
+            with crypto_cookies.ephemeral_cookie_file() as enc_ck:
+                yield enc_ck
+            return
+        except Exception as exc:
+            print(f"[extractor] AVISO descifrando cookies.enc: {exc}")
     with temporary_cookiefile() as vault_ck:
         yield vault_ck
 _LAST_DIAGNOSTIC: Dict[str, Any] = {
@@ -505,31 +513,41 @@ class MediaExtractor:
 
         def _build_attempts(cand_list: List[str], is_yt: bool) -> List[Tuple[str, bool, bool, Optional[List[str]], bool, float]]:
             # Each tuple: (url, desktop_ua, use_impersonate, youtube_clients, use_cookies, per_attempt_timeout_s)
+            cfg = crypto_cookies.get_settings()
+            primary_clients = cfg.get("youtube_player_clients") or ["android_vr", "ios", "web"]
+            fallback_clients = cfg.get("youtube_fallback_clients") or ["tv", "web_safari", "mweb"]
+            use_imp_cfg = bool(cfg.get("use_impersonate", True))
+            prefer_no_ck = bool(cfg.get("prefer_no_cookies_first", True))
+            per_timeout_cfg = float(min(20, max(8, int(cfg.get("socket_timeout", 15)))))
+
             pool_rotations = max(1, len(cookies_manager._raw_pool))
-            has_any_cookies = cookies_manager.has_cookies() or (
-                cookie_report["loaded"] and cookie_report["youtube_session_detected"]
+            has_any_cookies = (
+                cookies_manager.has_cookies()
+                or crypto_cookies.has_cookies()
+                or (cookie_report["loaded"] and cookie_report["youtube_session_detected"])
             )
             if is_yt:
-                # Step 1 (No cookies — preserves sessions): try android_vr, ios, web first
-                plan: List[Tuple[str, bool, bool, Optional[List[str]], bool, float]] = [
-                    (cand_list[0], False, False, ["android_vr", "ios", "web"], False, 10.0),
-                ]
-                # Step 2 (Automatic fallback with rotating temporary cookies): iterate up to pool size
+                plan: List[Tuple[str, bool, bool, Optional[List[str]], bool, float]] = []
+                if prefer_no_ck:
+                    # Step 1 (No cookies — preserves sessions)
+                    plan.append((cand_list[0], False, False, primary_clients, False, per_timeout_cfg))
                 if has_any_cookies:
                     for rot_idx in range(pool_rotations):
-                        clients = None if rot_idx == 0 else ["tv", "web_safari", "mweb"]
-                        plan.append((cand_list[0], rot_idx == 0, False, clients, True, 10.0))
-                else:
-                    plan.append((cand_list[0], True, False, None, False, 10.0))
+                        clients = None if rot_idx == 0 else fallback_clients
+                        plan.append((cand_list[0], rot_idx == 0, False, clients, True, per_timeout_cfg))
+                if not prefer_no_ck:
+                    plan.append((cand_list[0], False, False, primary_clients, False, per_timeout_cfg))
+                elif not has_any_cookies:
+                    plan.append((cand_list[0], True, False, None, False, per_timeout_cfg))
                 return plan
 
             # Non-YouTube platforms: Step 1 direct, Step 2 rotating cookies fallback
             plan_other: List[Tuple[str, bool, bool, Optional[List[str]], bool, float]] = [
-                (cand_list[0], True, True, None, False, 10.0),
+                (cand_list[0], True, use_imp_cfg, None, False, per_timeout_cfg),
             ]
             for rot_idx in range(pool_rotations):
                 cand = cand_list[min(rot_idx, len(cand_list) - 1)]
-                plan_other.append((cand, True, True, None, True, 11.0))
+                plan_other.append((cand, True, use_imp_cfg, None, True, per_timeout_cfg))
             return plan_other
 
         is_youtube = platform_info["id"] == "youtube"
