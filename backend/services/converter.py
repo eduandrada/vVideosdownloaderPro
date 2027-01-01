@@ -91,6 +91,8 @@ async def run_ffmpeg_command(
 
     stderr_chunks: deque[str] = deque(maxlen=80)
     time_regex = re.compile(r"time=(\d+):(\d+):(\d+\.\d+)")
+    dur_regex = re.compile(r"Duration:\s*(\d+):(\d+):(\d+\.\d+)")
+    effective_duration = float(total_duration or 0)
     buf = ""
     last_reported_pct = -1.0
 
@@ -119,19 +121,25 @@ async def run_ffmpeg_command(
             if "\r" in buf or "\n" in buf:
                 parts = re.split(r"[\r\n]+", buf)
                 buf = parts.pop() if parts else ""
-                if progress_callback and total_duration > 0:
-                    for line in parts:
+                for line in parts:
+                    # Auto-detect duration from FFmpeg header when metadata duration was missing (prevents stuck 66%!)
+                    if effective_duration <= 0:
+                        dm = dur_regex.search(line)
+                        if dm:
+                            dh, dmin, ds = dm.groups()
+                            effective_duration = float(dh) * 3600 + float(dmin) * 60 + float(ds)
+                    if progress_callback and effective_duration > 0:
                         match = time_regex.search(line)
                         if match:
                             hours, mins, secs = match.groups()
                             current_secs = float(hours) * 3600 + float(mins) * 60 + float(secs)
-                            pct = min(99.0, max(0.0, (current_secs / total_duration) * 100.0))
+                            pct = min(99.0, max(0.0, (current_secs / effective_duration) * 100.0))
                             if pct - last_reported_pct >= 1.5 or last_reported_pct < 0:
                                 last_reported_pct = pct
                                 if asyncio.iscoroutinefunction(progress_callback):
-                                    await progress_callback(pct, f"FFmpeg: {pct:.0f}%")
+                                    await progress_callback(pct, f"Optimizando con FFmpeg: {pct:.0f}%")
                                 else:
-                                    progress_callback(pct, f"FFmpeg: {pct:.0f}%")
+                                    progress_callback(pct, f"Optimizando con FFmpeg: {pct:.0f}%")
 
         await process.wait()
         return process.returncode, "".join(stderr_chunks)
@@ -237,7 +245,8 @@ class MediaConverter:
                 cmd.extend(["-metadata", f"album_artist={author}"])
 
         if fmt == "mp3":
-            cmd.extend(["-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-c:a", "libmp3lame", "-b:a", safe_bitrate, "-threads", FFMPEG_THREADS])
+            af_args = [] if _IS_CLOUD_LOW_RAM else ["-af", "loudnorm=I=-16:TP=-1.5:LRA=11"]
+            cmd.extend([*af_args, "-c:a", "libmp3lame", "-b:a", safe_bitrate, "-threads", FFMPEG_THREADS])
             if has_thumbnail:
                 cmd.extend(["-map", "0:a:0?", "-map", "1:0", "-c:v", "mjpeg", "-id3v2_version", "3"])
                 cmd.extend(["-metadata:s:v", "title=Album cover", "-metadata:s:v", "comment=Cover (front)"])
@@ -294,10 +303,23 @@ class MediaConverter:
         has_trim = (start_time is not None and start_time > 0) or (end_time is not None and end_time > 0)
         has_preset = target_preset in ("discord_25mb", "whatsapp_16mb")
 
-        # Fast zero-loss, ~0% CPU stream copy for MP4 when no trim/size-preset is requested!
-        # H.264 and HEVC (tagged hvc1 for Apple/iPhone Photos & WhatsApp) remux in < 1 second.
-        if fmt == "mp4" and not has_trim and not has_preset:
+        # Ultra-fast zero-CPU path for MP4/MOV when no trim/size-preset is requested!
+        if fmt in ("mp4", "mov") and not has_trim and not has_preset:
             vcodec, acodec = await _probe_codecs(input_path)
+            # Instant 0-ms bypass when source is ALREADY a compatible H.264+AAC MP4!
+            if (
+                fmt == "mp4"
+                and input_path.suffix.lower() == ".mp4"
+                and vcodec in ("h264", "avc1")
+                and acodec in _MP4_COPY_AUDIO_CODECS
+            ):
+                if progress_callback:
+                    if asyncio.iscoroutinefunction(progress_callback):
+                        await progress_callback(100.0, "Formato MP4 H.264 nativo listo (0% CPU)")
+                    else:
+                        progress_callback(100.0, "Formato MP4 H.264 nativo listo (0% CPU)")
+                return input_path
+
             if vcodec in _MP4_COPY_VIDEO_CODECS:
                 tag_args = ["-tag:v", "hvc1"] if vcodec in ("hevc", "h265") else []
                 if acodec in _MP4_COPY_AUDIO_CODECS:
@@ -382,15 +404,16 @@ class MediaConverter:
             ])
         else:  # mp4 fallback (AV1/VP9 -> universal H.264 High@4.1 yuv420p for 100% iPhone/WhatsApp playback)
             vf_scale = (
-                "scale='min(1280,iw)':-2,scale=trunc(iw/2)*2:trunc(ih/2)*2"
+                "scale='min(960,iw)':-2,scale=trunc(iw/2)*2:trunc(ih/2)*2"
                 if _IS_CLOUD_LOW_RAM
                 else "scale=trunc(iw/2)*2:trunc(ih/2)*2"
             )
+            crf_val = "26" if _IS_CLOUD_LOW_RAM else "23"
             cmd.extend([
                 "-map", "0:v:0", "-map", "0:a:0?",
                 "-vf", vf_scale,
                 "-c:v", "libx264", "-profile:v", "high", "-level", "4.1",
-                "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-crf", "23", "-threads", FFMPEG_THREADS,
+                "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-tune", "fastdecode", "-crf", crf_val, "-threads", FFMPEG_THREADS,
                 "-c:a", "aac", "-b:a", "160k",
                 "-max_muxing_queue_size", "1024",
                 "-movflags", "+faststart",

@@ -122,28 +122,44 @@ export function ProgressBar({ progressData, downloadError, onReset, onCancel }: 
       className="w-full max-w-4xl mx-auto mt-6 glass-panel-glow rounded-3xl p-6 sm:p-8 relative overflow-hidden scroll-mt-24"
     >
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-5">
         <div className="flex items-center gap-3.5">
           {isCompleted ? (
-            /* referencias.png Panel 4: Radiating emerald check badge */
+            /* referencias.png Panel 4: Radiating sunburst emerald check badge */
             <motion.div
-              initial={{ scale: 0.65, rotate: -10 }}
+              initial={{ scale: 0.6, rotate: -12 }}
               animate={{ scale: 1, rotate: 0 }}
               transition={{ type: "spring", stiffness: 280, damping: 16 }}
-              className="relative p-3 rounded-2xl bg-gradient-to-br from-emerald-500/25 to-teal-400/20 text-emerald-300 border border-emerald-400/45 shadow-[0_0_24px_rgba(16,185,129,0.4)]"
+              className="relative w-14 h-14 flex items-center justify-center flex-shrink-0"
             >
-              <span className="pointer-events-none absolute -inset-1 rounded-2xl border border-emerald-400/35 animate-ping opacity-30" />
-              <CheckCircle2 className="relative w-7 h-7 text-emerald-300" />
+              <svg className="absolute inset-0 w-full h-full text-emerald-400/80 animate-[spin_14s_linear_infinite]" viewBox="0 0 64 64" fill="none">
+                {Array.from({ length: 12 }).map((_, i) => (
+                  <line
+                    key={i}
+                    x1="32"
+                    y1="3"
+                    x2="32"
+                    y2="10"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    transform={`rotate(${i * 30} 32 32)`}
+                  />
+                ))}
+              </svg>
+              <div className="relative w-10 h-10 rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center shadow-[0_0_24px_rgba(16,185,129,0.65)]">
+                <CheckCircle2 className="w-6 h-6 text-[#031510] stroke-[2.5]" />
+              </div>
             </motion.div>
           ) : (
             <div className={`p-3 rounded-2xl ${
               isFailed 
                 ? "bg-red-500/10 text-red-400 border border-red-500/20"
-                : "bg-violet-500/10 text-violet-400 border border-violet-500/20 animate-pulse"
+                : "bg-violet-500/15 text-cyan-300 border border-cyan-400/30 animate-pulse"
             }`}>
               {isFailed ? (
                 <AlertCircle className="w-6 h-6" />
-              ) : status === "transcoding" ? (
+              ) : status === "transcoding" || status === "converting" ? (
                 <Cpu className="w-6 h-6 animate-spin" />
               ) : (
                 <Download className="w-6 h-6 animate-bounce" />
@@ -152,11 +168,11 @@ export function ProgressBar({ progressData, downloadError, onReset, onCancel }: 
           )}
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className={`text-lg font-extrabold tracking-wide ${isCompleted ? "text-emerald-300" : "text-white"}`}>
-                {isCompleted ? "¡DESCARGA COMPLETADA!" : isFailed ? "Error en el Procesamiento" : "Procesando Multimedia..."}
+              <h3 className={`text-lg sm:text-xl font-black tracking-tight ${isCompleted ? "text-emerald-400" : "text-white"}`}>
+                {isCompleted ? "DESCARGA COMPLETADA!" : isFailed ? "Error en el Procesamiento" : "Procesando Multimedia..."}
               </h3>
               {isCompleted && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] font-bold uppercase tracking-wider">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-[10px] font-bold uppercase tracking-wider shadow-[0_0_12px_rgba(16,185,129,0.25)]">
                   ✓ ¡Listo para ver!
                 </span>
               )}
@@ -167,22 +183,28 @@ export function ProgressBar({ progressData, downloadError, onReset, onCancel }: 
           </div>
         </div>
 
-        {/* Live Circular Ring + Percentage Badge + Cancel Button (referencias.png Panel 3) */}
+        {/* Live Gradient Circular Ring + Percentage Badge + Cancel Button (referencias.png Panel 3) */}
         {!isFailed && (
           <div className="flex items-center gap-2.5">
-            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.06] border border-white/12 text-sm font-bold text-cyan-300">
-              <svg className="w-5 h-5 -rotate-90" viewBox="0 0 24 24">
-                <circle cx="12" cy="12" r="9" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="2.5" />
+            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.06] border border-white/12 text-sm font-black text-cyan-300">
+              <svg className="w-6 h-6 -rotate-90" viewBox="0 0 28 28">
+                <defs>
+                  <linearGradient id="vvideoRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor={isCompleted ? "#10b981" : "#8b5cf6"} />
+                    <stop offset="100%" stopColor={isCompleted ? "#34d399" : "#22d3ee"} />
+                  </linearGradient>
+                </defs>
+                <circle cx="14" cy="14" r="10.5" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="3" />
                 <circle
-                  cx="12"
-                  cy="12"
-                  r="9"
+                  cx="14"
+                  cy="14"
+                  r="10.5"
                   fill="none"
-                  stroke={isCompleted ? "#34d399" : "#38bdf8"}
-                  strokeWidth="2.5"
+                  stroke="url(#vvideoRingGrad)"
+                  strokeWidth="3"
                   strokeLinecap="round"
-                  strokeDasharray={56.55}
-                  strokeDashoffset={56.55 - (56.55 * Math.min(100, Math.max(0, progressPct))) / 100}
+                  strokeDasharray={65.97}
+                  strokeDashoffset={65.97 - (65.97 * Math.min(100, Math.max(0, progressPct))) / 100}
                 />
               </svg>
               <span className={isCompleted ? "text-emerald-300" : "text-cyan-300"}>{Math.round(progressPct)}%</span>
@@ -200,18 +222,58 @@ export function ProgressBar({ progressData, downloadError, onReset, onCancel }: 
         )}
       </div>
 
-      {/* Progress Bar Track (referencias.png Panel 3: luminous plasma wave) */}
-      <div className="relative w-full h-4 bg-black/50 rounded-full overflow-hidden p-0.5 border border-white/10 mb-6 shadow-inner">
+      {/* Live Status Caption above Progress Bar (referencias.png Panel 3: "Descargando... 65% (12.5 MB/s)") */}
+      {!isFailed && (
+        <div className="flex items-center justify-between text-[11px] sm:text-xs font-semibold mb-2 px-1">
+          <span className={isCompleted ? "text-emerald-300" : "text-cyan-200/90"}>
+            {isCompleted
+              ? "✓ 100% Completado - Descargado"
+              : `${progressData?.step || "Descargando"}... ${Math.round(progressPct)}%${progressData?.speed ? ` (${progressData.speed})` : ""}`}
+          </span>
+          <span className={isCompleted ? "text-emerald-400 font-bold" : "text-gray-400 font-mono"}>
+            {Math.round(progressPct)}%
+          </span>
+        </div>
+      )}
+
+      {/* Progress Bar Track (referencias.png Panel 3: luminous plasma wave SVG inside bar) */}
+      <div className={`relative w-full h-5 rounded-full overflow-hidden p-0.5 mb-6 border shadow-inner ${
+        isCompleted
+          ? "bg-emerald-950/60 border-emerald-400/50 shadow-[0_0_24px_rgba(16,185,129,0.35)]"
+          : "bg-[#090D18] border-cyan-400/30 shadow-[0_0_22px_rgba(56,189,248,0.18)]"
+      }`}>
         <div
-          className={`h-full rounded-full transition-all duration-300 ${
+          className={`relative h-full rounded-full overflow-hidden transition-all duration-300 ${
             isCompleted
-              ? "bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.6)]"
+              ? "bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-300"
               : isFailed
               ? "bg-red-500"
-              : "plasma-progress shadow-[0_0_18px_rgba(56,189,248,0.55)]"
+              : "plasma-progress"
           }`}
-          style={{ width: `${Math.min(100, Math.max(isFailed ? 100 : 4, progressPct))}%` }}
-        />
+          style={{ width: `${Math.min(100, Math.max(isFailed ? 100 : 6, progressPct))}%` }}
+        >
+          {/* Luminous plasma sine-wave overlay (matches referencias.png Panel 3) */}
+          {!isCompleted && !isFailed && (
+            <svg
+              className="absolute inset-0 w-full h-full opacity-70 pointer-events-none"
+              preserveAspectRatio="none"
+              viewBox="0 0 240 20"
+            >
+              <path
+                d="M0 10 Q 30 2, 60 10 T 120 10 T 180 10 T 240 10"
+                fill="none"
+                stroke="rgba(255,255,255,0.85)"
+                strokeWidth="1.6"
+              />
+              <path
+                d="M0 10 Q 30 18, 60 10 T 120 10 T 180 10 T 240 10"
+                fill="none"
+                stroke="rgba(165,243,252,0.75)"
+                strokeWidth="1.1"
+              />
+            </svg>
+          )}
+        </div>
       </div>
 
       {/* Step Dots & Labels */}

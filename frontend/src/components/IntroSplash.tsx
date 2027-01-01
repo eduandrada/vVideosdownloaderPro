@@ -2,17 +2,18 @@
 
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Sparkles, SkipForward } from "lucide-react";
+import { SkipForward } from "lucide-react";
 
 interface IntroSplashProps {
   onLogoLanded: () => void;
 }
 
-const SESSION_KEY = "vvideo_intro_seen_v7";
+const SESSION_KEY = "vvideo_intro_seen_v71";
 
 export function IntroSplash({ onLogoLanded }: IntroSplashProps) {
   const [phase, setPhase] = useState<"hidden" | "playing" | "syncing">("hidden");
   const [videoFailed, setVideoFailed] = useState(false);
+  const [isMobileView, setIsMobileView] = useState(false);
   const [targetRect, setTargetRect] = useState<{ x: number; y: number; size: number } | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const landedRef = useRef(false);
@@ -34,11 +35,11 @@ export function IntroSplash({ onLogoLanded }: IntroSplashProps) {
         size: Math.max(rect.width, rect.height, 36),
       });
     } else {
-      const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
+      const mobile = typeof window !== "undefined" && window.innerWidth < 640;
       setTargetRect({
-        x: isMobile ? 36 : 56,
-        y: isMobile ? 36 : 44,
-        size: isMobile ? 36 : 44,
+        x: mobile ? 36 : 56,
+        y: mobile ? 36 : 44,
+        size: mobile ? 36 : 44,
       });
     }
 
@@ -53,6 +54,7 @@ export function IntroSplash({ onLogoLanded }: IntroSplashProps) {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    const mobile = window.innerWidth < 640 || window.innerHeight > window.innerWidth;
     try {
       if (sessionStorage.getItem(SESSION_KEY) === "1") {
         onLogoLanded();
@@ -60,15 +62,15 @@ export function IntroSplash({ onLogoLanded }: IntroSplashProps) {
       }
     } catch {}
 
-    // Show intro on first visit of the session
     const showTimer = window.setTimeout(() => {
+      setIsMobileView(mobile);
       setPhase("playing");
     }, 0);
 
-    // Safety ceiling so splash can never stall even if video codec/autoplay is blocked
+    // Safety ceiling so splash can never stall
     const safetyTimer = window.setTimeout(() => {
       triggerSyncToHeader();
-    }, 10500);
+    }, 10600);
 
     return () => {
       window.clearTimeout(showTimer);
@@ -83,7 +85,6 @@ export function IntroSplash({ onLogoLanded }: IntroSplashProps) {
     const playPromise = vid.play();
     if (playPromise && typeof playPromise.catch === "function") {
       playPromise.catch(() => {
-        // Autoplay blocked (e.g., iOS Low Power Mode): switch cleanly to animated logo fallback
         setVideoFailed(true);
         window.setTimeout(() => triggerSyncToHeader(), 2000);
       });
@@ -92,8 +93,7 @@ export function IntroSplash({ onLogoLanded }: IntroSplashProps) {
 
   if (phase === "hidden") return null;
 
-  const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
-  const startSize = isMobile ? 112 : 144;
+  const startSize = isMobileView ? 108 : 148;
   const vw = typeof window !== "undefined" ? window.innerWidth : 390;
   const vh = typeof window !== "undefined" ? window.innerHeight : 844;
   const dx = targetRect ? targetRect.x - vw / 2 : 0;
@@ -107,78 +107,68 @@ export function IntroSplash({ onLogoLanded }: IntroSplashProps) {
         initial={{ opacity: 1 }}
         animate={{ opacity: phase === "syncing" ? 0 : 1 }}
         transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-        className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#05060B] overflow-hidden select-none"
+        className="fixed inset-0 z-[100] bg-[#05060B] overflow-hidden select-none"
       >
-        {/* Subtle orbital ambient glow */}
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div className="w-[320px] h-[320px] sm:w-[480px] sm:h-[480px] rounded-full bg-gradient-to-tr from-violet-600/25 via-indigo-500/15 to-cyan-400/25 blur-3xl animate-pulse" />
-        </div>
-
-        {/* Phase 1: Intro Video or Animated Logo Fallback */}
+        {/* Phase 1: Full-Screen Frameless Intro (PC widescreen / Mobile 9:16 native) */}
         {phase === "playing" && (
-          <div className="relative z-10 flex flex-col items-center justify-center w-full px-5">
+          <div className="relative w-full h-full flex items-center justify-center">
             {!videoFailed ? (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.94 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.45, ease: "easeOut" }}
-                className="relative w-full max-w-[360px] sm:max-w-[540px] aspect-video rounded-3xl overflow-hidden border border-white/15 shadow-[0_0_60px_rgba(56,189,248,0.25)] bg-black"
-              >
-                <video
-                  ref={videoRef}
-                  src="/intro.mp4"
-                  autoPlay
-                  muted
-                  playsInline
-                  preload="auto"
-                  onEnded={triggerSyncToHeader}
-                  onError={() => {
-                    setVideoFailed(true);
-                    window.setTimeout(() => triggerSyncToHeader(), 1800);
-                  }}
-                  className="w-full h-full object-cover"
-                />
-                {/* Soft edge vignette */}
-                <div className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-white/15 rounded-3xl" />
-              </motion.div>
+              <video
+                ref={videoRef}
+                src={isMobileView ? "/intro-mobile.mp4" : "/intro.mp4"}
+                autoPlay
+                muted
+                playsInline
+                preload="auto"
+                onEnded={triggerSyncToHeader}
+                onError={() => {
+                  setVideoFailed(true);
+                  window.setTimeout(() => triggerSyncToHeader(), 1800);
+                }}
+                className="fixed inset-0 w-full h-full object-cover"
+              />
             ) : (
-              /* Fallback Orbital Logo Intro (matches referencias.png Panel 1) */
-              <div className="relative flex flex-col items-center">
-                <div className="relative flex items-center justify-center w-40 h-40 sm:w-48 sm:h-48">
+              /* Fallback Orbital Logo Intro (referencias.png Panel 1) */
+              <div className="relative flex flex-col items-center justify-center w-full h-full">
+                <div className="relative flex items-center justify-center w-44 h-44 sm:w-56 sm:h-56">
                   <div className="absolute inset-0 rounded-full border-2 border-cyan-400/40 border-t-violet-500 animate-spin" />
                   <div className="absolute inset-3 rounded-full border border-violet-400/30 border-b-cyan-400 animate-[spin_2.4s_linear_infinite_reverse]" />
                   <img
                     src="/logo-mark.png"
                     alt="vVideosdownloaderPro"
-                    className="w-28 h-28 sm:w-36 sm:h-36 object-contain drop-shadow-[0_0_24px_rgba(56,189,248,0.65)]"
+                    className="w-28 h-28 sm:w-36 sm:h-36 object-contain drop-shadow-[0_0_28px_rgba(56,189,248,0.75)]"
                   />
                 </div>
               </div>
             )}
 
-            {/* Welcome Pill (referencias.png Panel 1) */}
+            {/* Subtle bottom welcome pill matching referencias.png Panel 1 */}
             <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.25, duration: 0.4 }}
-              className="mt-6 flex flex-col items-center gap-3"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 0.9, y: 0 }}
+              transition={{ delay: 0.4, duration: 0.5 }}
+              className="fixed bottom-8 sm:bottom-10 left-1/2 -translate-x-1/2 z-20 pointer-events-none"
             >
-              <div className="inline-flex items-center gap-2 px-5 py-2 rounded-2xl bg-gradient-to-r from-violet-600/30 via-indigo-600/30 to-cyan-500/30 border border-cyan-400/40 shadow-[0_0_24px_rgba(56,189,248,0.28)]">
-                <Sparkles className="w-4 h-4 text-cyan-300 animate-pulse" />
-                <span className="text-xs sm:text-sm font-black tracking-widest uppercase text-white">
+              <div className="px-5 py-1.5 rounded-2xl bg-[#070913]/55 backdrop-blur-md border border-cyan-400/30 shadow-[0_0_24px_rgba(56,189,248,0.22)] text-center">
+                <div className="text-[11px] sm:text-xs font-black tracking-[0.2em] uppercase text-white">
                   ¡BIENVENIDO!
-                </span>
+                </div>
+                <div className="text-[9px] tracking-[0.25em] uppercase text-cyan-300/80">
+                  WELCOME
+                </div>
               </div>
-
-              <button
-                type="button"
-                onClick={triggerSyncToHeader}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/15 text-xs font-semibold text-gray-300 hover:text-white transition active:scale-95"
-              >
-                <span>Saltar intro</span>
-                <SkipForward className="w-3.5 h-3.5 text-cyan-300" />
-              </button>
             </motion.div>
+
+            {/* Discreet Semi-Transparent Skip Button (top-right, safe-area aware for iPhone/Android & PC) */}
+            <button
+              type="button"
+              onClick={triggerSyncToHeader}
+              aria-label="Saltar intro"
+              className="fixed right-4 sm:right-6 top-[max(1rem,env(safe-area-inset-top))] z-30 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/[0.08] hover:bg-white/[0.18] active:bg-white/[0.25] backdrop-blur-md border border-white/15 text-white/75 hover:text-white text-[11px] sm:text-xs font-semibold tracking-wide transition active:scale-95"
+            >
+              <span>Saltar</span>
+              <SkipForward className="w-3.5 h-3.5 text-cyan-300/90" />
+            </button>
           </div>
         )}
 
@@ -189,9 +179,9 @@ export function IntroSplash({ onLogoLanded }: IntroSplashProps) {
             animate={{ x: dx, y: dy, scale: scaleToHeader, opacity: 0.95, rotate: 0 }}
             transition={{ duration: 0.62, ease: [0.22, 1, 0.36, 1] }}
             style={{ width: startSize, height: startSize }}
-            className="fixed left-1/2 top-1/2 -ml-[56px] -mt-[56px] sm:-ml-[72px] sm:-mt-[72px] z-[110] pointer-events-none flex items-center justify-center"
+            className="fixed left-1/2 top-1/2 -ml-[54px] -mt-[54px] sm:-ml-[74px] sm:-mt-[74px] z-[110] pointer-events-none flex items-center justify-center"
           >
-            <div className="absolute inset-0 rounded-full bg-cyan-400/30 blur-2xl animate-pulse" />
+            <div className="absolute inset-0 rounded-full bg-cyan-400/35 blur-2xl animate-pulse" />
             <img
               src="/logo-mark.png"
               alt="vVideosdownloaderPro"

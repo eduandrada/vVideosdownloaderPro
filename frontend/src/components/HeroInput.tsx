@@ -3,8 +3,7 @@
 import React, { useState, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Search,
-  Clipboard,
+  ClipboardPaste,
   Sparkles,
   ArrowRight,
   Loader2,
@@ -182,15 +181,15 @@ export function HeroInput({
         />
 
         <div
-          className={`relative flex flex-col sm:flex-row items-stretch sm:items-center glass-panel-glow rounded-3xl p-2 sm:p-2.5 transition-all duration-300 gap-2 sm:gap-1.5 shadow-2xl ${
-            isFocused || mobilePasteHint || copiedSuccess
-              ? "border-2 border-dashed border-cyan-400/70 paste-glow-active"
-              : "border border-white/12"
+          className={`relative flex flex-col sm:flex-row items-stretch sm:items-center glass-panel-glow rounded-3xl p-2 sm:p-2.5 transition-all duration-300 gap-2 sm:gap-1.5 shadow-2xl border-2 border-dashed ${
+            isFocused || mobilePasteHint || copiedSuccess || Boolean(detectedPlatform)
+              ? "border-cyan-400/75 paste-glow-active"
+              : "border-indigo-400/35 hover:border-cyan-400/55"
           }`}
         >
           {/* Main Input Row */}
           <div className="flex items-center flex-1 min-w-0">
-            {/* Platform Icon Badge */}
+            {/* Platform Icon or Link2 Badge (referencias.png Panel 2) */}
             <div className="flex items-center pl-2 sm:pl-3 pr-1 py-1 text-gray-400 flex-shrink-0">
               {detectedPlatform ? (
                 <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold tracking-wide">
@@ -200,7 +199,9 @@ export function HeroInput({
                   </span>
                 </div>
               ) : (
-                <Search className="w-5 h-5 text-gray-400 group-hover:text-cyan-400 transition-colors" />
+                <div className="w-8 h-8 rounded-xl bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center text-cyan-300">
+                  <Link2 className="w-4 h-4" />
+                </div>
               )}
             </div>
 
@@ -239,26 +240,26 @@ export function HeroInput({
               </button>
             )}
 
-            {/* Smart Paste Button */}
+            {/* Smart Paste Button (referencias.png Panel 2: glowing PEGAR ENLACE pill) */}
             <button
               type="button"
               onClick={handleSmartPaste}
-              className={`flex items-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-bold transition active:scale-95 flex-shrink-0 min-h-[42px] ${
+              className={`relative flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-xs font-extrabold tracking-wide transition active:scale-95 flex-shrink-0 min-h-[42px] ${
                 copiedSuccess
-                  ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-300"
-                  : "bg-gradient-to-r from-violet-600/25 to-cyan-500/25 hover:from-violet-600/40 hover:to-cyan-500/40 border-cyan-400/35 text-cyan-100"
+                  ? "bg-emerald-500/20 border-emerald-400/60 text-emerald-300 shadow-[0_0_18px_rgba(16,185,129,0.35)]"
+                  : "bg-gradient-to-r from-violet-600/35 via-indigo-500/35 to-cyan-500/30 hover:from-violet-600/55 hover:to-cyan-500/45 border-cyan-400/45 text-white shadow-[0_0_16px_rgba(99,102,241,0.3)]"
               }`}
-              title="Pegar desde el portapapeles"
+              title="Pegar enlace desde el portapapeles"
             >
               {copiedSuccess ? (
                 <>
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  <span>¡Pegado!</span>
+                  <span>Detectado ✓</span>
                 </>
               ) : (
                 <>
-                  <Clipboard className="w-4 h-4 text-cyan-300" />
-                  <span>Pegar</span>
+                  <ClipboardPaste className="w-4 h-4 text-cyan-300" />
+                  <span className="hidden xs:inline sm:inline">Pegar</span>
                 </>
               )}
             </button>

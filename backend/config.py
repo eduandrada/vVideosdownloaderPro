@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 # Single source of truth for backend version
-APP_VERSION = "7.0.0"
+APP_VERSION = "7.1.0"
 
 # Environment detection (Local PC vs Cloud Render)
 IS_CLOUD_ENV = os.getenv("RENDER", "").lower() == "true"
