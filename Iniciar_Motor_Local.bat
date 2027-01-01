@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
-title vVideosdownloaderPro v7.3.0 - Centro de Control Motor Local
+title vVideosdownloaderPro v1.1.10 BETA - Centro de Control Motor Local
 
 :: Generar caracter ESC real para colores ANSI en Windows 10/11
 for /f %%a in ('echo prompt $E ^| cmd') do set "ESC=%%a"
@@ -41,7 +41,7 @@ echo %C_CYN%%C_BLD%  *   \ \   / /  \ \   / / (_)   __^| ^|  ___   ___    ^|  _ 
 echo %C_MAG%%C_BLD%  *    \ \ / /    \ \ / /  ^| ^|  / _` ^| / _ \ / _ \   ^| ^|_) ^|^| '__^| / _ \     *%C_RST%
 echo %C_BLU%%C_BLD%  *     \ V /      \ V /   ^| ^| ^| (_^| ^|^|  __/^| (_) ^|  ^|  __/ ^| ^|   ^| (_) ^|    *%C_RST%
 echo %C_GRN%%C_BLD%  *      \_/        \_/    ^|_^|  \__,_^| \___^| \___/   ^|_^|    ^|_^|    \___/     *%C_RST%
-echo %C_YLW%%C_BLD%  *      vVideosdownloaderPro v7.3.0  -  CENTRO DE CONTROL PRO ^(PC+MOVIL^)   *%C_RST%
+echo %C_YLW%%C_BLD%  *      vVideosdownloaderPro v1.1.10 BETA  -  CENTRO DE CONTROL PRO ^(PC+MOVIL^)   *%C_RST%
 echo %C_DIM%  *             Eduardo Andrada / Catamarca  -  Arquitectura 2027            *%C_RST%
 echo %C_MAG%  +==========================================================================+%C_RST%
 echo.
@@ -182,13 +182,13 @@ if exist "venv\Scripts\python.exe" (
 )
 
 echo %C_GRN%  +==========================================================================+%C_RST%
-echo %C_GRN%%C_BLD%    MOTOR LOCAL v7.3.0 ACTIVO  -  PC + iPhone/Android en tu red Wi-Fi%C_RST%
+echo %C_GRN%%C_BLD%    MOTOR LOCAL v1.1.10 BETA ACTIVO  -  PC + iPhone/Android en tu red Wi-Fi%C_RST%
 if not "%AUTO_SHUTDOWN_MINUTES%"=="0" echo %C_YLW%    TEMPORIZADOR ACTIVO: apagado automatico en %AUTO_SHUTDOWN_MINUTES% minutos.%C_RST%
 echo %C_CYN%    Logs en vivo:%C_RST% %LOG_FILE%
 echo %C_DIM%    Presiona CTRL+C para detener y volver al menu.%C_RST%
 echo %C_GRN%  +==========================================================================+%C_RST%
 echo.
-echo [%DATE% %TIME%] === INICIO MOTOR LOCAL v7.3.0 ^(timer=%AUTO_SHUTDOWN_MINUTES%m^) === >> "%LOG_FILE%"
+echo [%DATE% %TIME%] === INICIO MOTOR LOCAL v1.1.10 BETA ^(timer=%AUTO_SHUTDOWN_MINUTES%m^) === >> "%LOG_FILE%"
 
 if exist "venv\Scripts\uvicorn.exe" (
     "venv\Scripts\uvicorn.exe" main:app --host 0.0.0.0 --port 8000 --log-level info 2>&1 | powershell -NoProfile -Command "$input | Tee-Object -FilePath '%LOG_FILE%' -Append"

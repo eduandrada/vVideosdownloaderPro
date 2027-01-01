@@ -9,7 +9,7 @@ interface IntroSplashProps {
   onLogoLanded: () => void;
 }
 
-const SESSION_KEY = "vvideo_intro_seen_v72";
+const SESSION_KEY = "vvideo_intro_seen_1110b";
 
 function getIntroStatusLabel(pct: number): string {
   if (pct < 28) return "Iniciando motor multimedia 4K...";
@@ -148,11 +148,11 @@ export function IntroSplash({ onLogoLanded }: IntroSplashProps) {
         initial={{ opacity: 1 }}
         animate={{ opacity: phase === "syncing" ? 0 : 1 }}
         transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-        className="fixed inset-0 z-[100] bg-[#030408] overflow-hidden select-none"
+        className="fixed inset-0 z-[100] bg-black overflow-hidden select-none"
       >
-        {/* Phase 1: Full-Screen Frameless Ultra-Crisp Intro (PC 1080p / Mobile 9:16 Retina) */}
+        {/* Phase 1: Full-Screen Seamless Intro (pure #000 blends video edges invisibly without cropping text) */}
         {phase === "playing" && (
-          <div className="relative w-full h-full flex items-center justify-center">
+          <div className="relative w-full h-full flex items-center justify-center bg-black">
             {!videoFailed ? (
               <video
                 ref={videoRef}
@@ -163,7 +163,7 @@ export function IntroSplash({ onLogoLanded }: IntroSplashProps) {
                 preload="auto"
                 onEnded={triggerSyncToHeader}
                 onError={() => setVideoFailed(true)}
-                className="fixed inset-0 w-full h-full object-cover [image-rendering:high-quality]"
+                className="w-full h-full object-contain pb-16 sm:pb-20"
               />
             ) : (
               /* Fallback Orbital Logo Intro (referencias.png Panel 1) */
@@ -180,50 +180,37 @@ export function IntroSplash({ onLogoLanded }: IntroSplashProps) {
               </div>
             )}
 
-            {/* Synchronized Bottom HUD: Welcome Pill + Live Plasma Progress Bar & % Counter */}
+            {/* Compact Synchronized Bottom HUD: Live Plasma Progress Bar & % Counter (never overlaps logo text) */}
             <motion.div
-              initial={{ opacity: 0, y: 14 }}
+              initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.25, duration: 0.45 }}
-              className="fixed bottom-[max(1.75rem,env(safe-area-inset-bottom))] sm:bottom-9 left-1/2 -translate-x-1/2 z-20 w-[86vw] max-w-[340px] sm:max-w-[420px] flex flex-col items-center gap-3 pointer-events-none"
+              transition={{ delay: 0.2, duration: 0.4 }}
+              className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] sm:bottom-6 left-1/2 -translate-x-1/2 z-20 w-[86vw] max-w-[340px] sm:max-w-[440px] flex flex-col items-center gap-1.5 pointer-events-none"
             >
-              {/* Welcome Badge */}
-              <div className="px-5 py-1.5 rounded-2xl bg-[#070913]/60 backdrop-blur-md border border-cyan-400/30 shadow-[0_0_24px_rgba(56,189,248,0.22)] text-center">
-                <div className="text-[11px] sm:text-xs font-black tracking-[0.22em] uppercase text-white">
-                  ¡BIENVENIDO!
-                </div>
-                <div className="text-[9px] tracking-[0.26em] uppercase text-cyan-300/80">
-                  WELCOME • 4K ENGINE
-                </div>
+              <div className="w-full flex items-center justify-between px-1 text-[10px] sm:text-xs font-semibold">
+                <span className="text-cyan-200/85 truncate">{getIntroStatusLabel(roundedPct)}</span>
+                <span className="font-mono font-black text-cyan-300 tabular-nums ml-2">
+                  {roundedPct}%
+                </span>
               </div>
 
-              {/* Synchronized Plasma Progress Bar + Live % Counter */}
-              <div className="w-full space-y-1.5">
-                <div className="flex items-center justify-between px-1 text-[10px] sm:text-[11px] font-semibold">
-                  <span className="text-cyan-200/85 truncate">{getIntroStatusLabel(roundedPct)}</span>
-                  <span className="font-mono font-black text-cyan-300 tabular-nums ml-2">
-                    {roundedPct}%
-                  </span>
-                </div>
-
-                <div className="relative w-full h-2.5 sm:h-3 rounded-full bg-[#090D18]/80 backdrop-blur-md border border-cyan-400/35 overflow-hidden p-[2px] shadow-[0_0_22px_rgba(56,189,248,0.28)]">
-                  <div
-                    className="relative h-full rounded-full plasma-progress overflow-hidden transition-[width] duration-75 ease-linear"
-                    style={{ width: `${Math.max(3, introPct)}%` }}
+              <div className="relative w-full h-2 sm:h-2.5 rounded-full bg-[#090D18]/85 border border-cyan-400/35 overflow-hidden p-[2px] shadow-[0_0_18px_rgba(56,189,248,0.25)]">
+                <div
+                  className="relative h-full rounded-full plasma-progress overflow-hidden transition-[width] duration-75 ease-linear"
+                  style={{ width: `${Math.max(3, introPct)}%` }}
+                >
+                  <svg
+                    className="absolute inset-0 w-full h-full opacity-75"
+                    preserveAspectRatio="none"
+                    viewBox="0 0 200 12"
                   >
-                    <svg
-                      className="absolute inset-0 w-full h-full opacity-75"
-                      preserveAspectRatio="none"
-                      viewBox="0 0 200 12"
-                    >
-                      <path
-                        d="M0 6 Q 25 1, 50 6 T 100 6 T 150 6 T 200 6"
-                        fill="none"
-                        stroke="rgba(255,255,255,0.9)"
-                        strokeWidth="1.4"
-                      />
-                    </svg>
-                  </div>
+                    <path
+                      d="M0 6 Q 25 1, 50 6 T 100 6 T 150 6 T 200 6"
+                      fill="none"
+                      stroke="rgba(255,255,255,0.9)"
+                      strokeWidth="1.4"
+                    />
+                  </svg>
                 </div>
               </div>
             </motion.div>
