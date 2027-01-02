@@ -169,9 +169,11 @@ goto MENU
 :START_ENGINE
 cls
 set "ALLOWED_ORIGINS=*"
-set "MAX_CONCURRENT_TASKS=3"
+set "MAX_CONCURRENT_TASKS=2"
+set "FFMPEG_THREADS=2"
+set "LOW_RAM_MODE=1"
 set "RATE_LIMIT_PER_MIN=40"
-set "MAX_TEMP_MB=2000"
+set "MAX_TEMP_MB=1200"
 set "FFMPEG_TIMEOUT_SECONDS=240"
 
 :: Liberar puerto 8000 de forma 100% confiable (independiente del idioma y sin requerir admin)
@@ -215,9 +217,9 @@ echo.
 echo [%DATE% %TIME%] === INICIO MOTOR LOCAL v2.0.0 Beta Edition ^(timer=%AUTO_SHUTDOWN_MINUTES%m^) === >> "%LOG_FILE%"
 
 if exist "venv\Scripts\uvicorn.exe" (
-    "venv\Scripts\uvicorn.exe" main:app --host 0.0.0.0 --port 8000 --log-level info 2>&1 | powershell -NoProfile -Command "$input | Tee-Object -FilePath '%LOG_FILE%' -Append"
+    "venv\Scripts\uvicorn.exe" main:app --host 0.0.0.0 --port 8000 --limit-concurrency 20 --timeout-keep-alive 15 --log-level info 2>&1 | powershell -NoProfile -Command "$input | Tee-Object -FilePath '%LOG_FILE%' -Append"
 ) else (
-    python -m uvicorn main:app --host 0.0.0.0 --port 8000 --log-level info 2>&1 | powershell -NoProfile -Command "$input | Tee-Object -FilePath '%LOG_FILE%' -Append"
+    python -m uvicorn main:app --host 0.0.0.0 --port 8000 --limit-concurrency 20 --timeout-keep-alive 15 --log-level info 2>&1 | powershell -NoProfile -Command "$input | Tee-Object -FilePath '%LOG_FILE%' -Append"
 )
 
 echo [%DATE% %TIME%] === MOTOR DETENIDO === >> "%LOG_FILE%"

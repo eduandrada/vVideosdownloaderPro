@@ -11,7 +11,9 @@ from typing import Any, Callable, Dict, Optional
 from config import TEMP_DIR, get_ffmpeg_path
 
 # Cap FFmpeg threads so transcoding never freezes the host OS/browser (override via FFMPEG_THREADS)
-_DEFAULT_THREADS = str(max(1, min(4, (os.cpu_count() or 2) // 2)))
+_IS_CLOUD_LOW_RAM = os.getenv("RENDER", "").lower() == "true" or os.getenv("LOW_RAM_MODE", "0") == "1"
+_MAX_AUTO_THREADS = 2 if _IS_CLOUD_LOW_RAM else 4
+_DEFAULT_THREADS = str(max(1, min(_MAX_AUTO_THREADS, (os.cpu_count() or 2) // 2)))
 FFMPEG_THREADS = os.getenv("FFMPEG_THREADS", _DEFAULT_THREADS).strip() or _DEFAULT_THREADS
 
 # Active FFmpeg subprocess registry for instant cancellation (no orphan CPU hogs)
@@ -34,7 +36,6 @@ def kill_active_ffmpeg(task_id: str) -> bool:
 # AV1/VP9 cause black-screen playback on iOS WhatsApp & older iPhones, so they transcode fast with ultrafast preset.
 _MP4_COPY_VIDEO_CODECS = {"h264", "avc1", "hevc", "h265"}
 _MP4_COPY_AUDIO_CODECS = {"aac", "mp3", "mp4a", ""}
-_IS_CLOUD_LOW_RAM = os.getenv("RENDER", "").lower() == "true" or os.getenv("LOW_RAM_MODE", "0") == "1"
 _FFMPEG_TIMEOUT_SECONDS = int(os.getenv("FFMPEG_TIMEOUT_SECONDS", "180"))
 
 
@@ -74,7 +75,7 @@ async def run_ffmpeg_command(
     bounded CPU threads, real-time CR/LF progress parsing, and instant cancellation support.
     """
     ffmpeg_exe = get_ffmpeg_path()
-    full_cmd = [ffmpeg_exe, "-y", "-hide_banner"] + cmd
+    full_cmd = [ffmpeg_exe, "-nostdin", "-y", "-hide_banner"] + cmd
 
     extra_kwargs: Dict[str, Any] = {}
     if sys.platform == "win32":
@@ -151,11 +152,15 @@ async def run_ffmpeg_command(
 async def get_video_dimensions(input_path: Path) -> tuple[int, int]:
     """Retrieve actual width and height of video file via fast ffmpeg probe."""
     ffmpeg_exe = get_ffmpeg_path()
+    extra_kwargs: Dict[str, Any] = {}
+    if sys.platform == "win32":
+        extra_kwargs["creationflags"] = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x00004000)
     try:
         proc = await asyncio.create_subprocess_exec(
-            ffmpeg_exe, "-i", str(input_path),
+            ffmpeg_exe, "-nostdin", "-i", str(input_path),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            **extra_kwargs,
         )
         _, stderr_bytes = await proc.communicate()
         stderr_text = stderr_bytes.decode("utf-8", errors="replace")
@@ -175,11 +180,15 @@ async def get_video_dimensions(input_path: Path) -> tuple[int, int]:
 async def _probe_codecs(input_path: Path) -> tuple[str, str]:
     """Quickly detect primary video and audio codecs from ffmpeg stderr."""
     ffmpeg_exe = get_ffmpeg_path()
+    extra_kwargs: Dict[str, Any] = {}
+    if sys.platform == "win32":
+        extra_kwargs["creationflags"] = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x00004000)
     try:
         proc = await asyncio.create_subprocess_exec(
-            ffmpeg_exe, "-i", str(input_path),
+            ffmpeg_exe, "-nostdin", "-i", str(input_path),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            **extra_kwargs,
         )
         _, stderr_bytes = await proc.communicate()
         text = stderr_bytes.decode("utf-8", errors="replace")
