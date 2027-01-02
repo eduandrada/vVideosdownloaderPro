@@ -127,6 +127,12 @@ class CryptoCookiesStore:
         self._load_persisted_settings()
 
     def _init_fernet(self) -> None:
+        try:
+            from dotenv import load_dotenv
+            load_dotenv(BASE_DIR / ".env", override=False)
+            load_dotenv(BASE_DIR.parent / ".env", override=False)
+        except Exception:
+            pass
         raw_key = os.getenv("MASTER_KEY", "").strip().strip('"').strip("'")
         if not raw_key:
             self._fernet = None

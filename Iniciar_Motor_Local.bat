@@ -181,6 +181,30 @@ if exist "venv\Scripts\python.exe" (
     python free_ports.py 8000
 )
 
+:: Verificar MASTER_KEY en entorno o archivo .env (sin bloquear el arranque del motor)
+set "MK_STATUS="
+if defined MASTER_KEY (
+    set "MK_STATUS=ENV"
+) else (
+    if exist ".env" (
+        findstr /b /i "MASTER_KEY=" ".env" | findstr /r "MASTER_KEY=..*" >nul 2>&1
+        if not errorlevel 1 set "MK_STATUS=DOTENV"
+    )
+    if not defined MK_STATUS if exist "..\.env" (
+        findstr /b /i "MASTER_KEY=" "..\.env" | findstr /r "MASTER_KEY=..*" >nul 2>&1
+        if not errorlevel 1 set "MK_STATUS=DOTENV"
+    )
+)
+if "!MK_STATUS!"=="ENV" (
+    echo   %C_GRN%[OK] MASTER_KEY activa desde el entorno ^(cifrado Fernet AES listo^).%C_RST%
+) else if "!MK_STATUS!"=="DOTENV" (
+    echo   %C_GRN%[OK] MASTER_KEY detectada en .env ^(el backend la cargara automaticamente^).%C_RST%
+) else (
+    echo   %C_YLW%[AVISO] MASTER_KEY no definida ^(solo necesaria para cifrar cookies.enc^).%C_RST%
+    echo   %C_DIM%        Definala con: set MASTER_KEY=tu_clave_secreta  o en backend\.env ^(ver .env.example^).%C_RST%
+)
+echo.
+
 echo %C_GRN%  +==========================================================================+%C_RST%
 echo %C_GRN%%C_BLD%    MOTOR LOCAL v2.0.0 Beta Edition ACTIVO  -  PC + iPhone/Android en tu red Wi-Fi%C_RST%
 if not "%AUTO_SHUTDOWN_MINUTES%"=="0" echo %C_YLW%    TEMPORIZADOR ACTIVO: apagado automatico en %AUTO_SHUTDOWN_MINUTES% minutos.%C_RST%

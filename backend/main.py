@@ -6,6 +6,14 @@ import re as _re
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# Load local .env before importing config / crypto_cookies (never overrides existing env vars)
+_BACKEND_DIR = Path(__file__).resolve().parent
+load_dotenv(_BACKEND_DIR / ".env", override=False)
+load_dotenv(_BACKEND_DIR.parent / ".env", override=False)
 
 from typing import Any, Dict, Optional
 
